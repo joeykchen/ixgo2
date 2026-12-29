@@ -226,12 +226,19 @@ of a class host share its type cache. The host delegates copying to
 `Bindings.Clone`, `xgofront.Config.Clone` and `compiler.Options.Clone`.
 This isolates the nested file maps and initialization dependencies as well
 as build tags. Callbacks, file systems and type identities remain shared.
-For extensions that only call
-`AddPackage` and `AddClassImport`, a value copy of the host is sufficient.
 
-Generated [host extensions](../cmd/ixgo2gen/README.md#extend-an-existing-xgo-host)
-use `host.AddPackage` to pair public Go signatures in `cfg.Declarations`
-with VM bindings. A declaration is a single Go file without imports. The
+Use `host.With(xgo.WithExtensions(file, specs...))` for generated
+[host extensions](../cmd/ixgo2gen/README.md#extend-an-existing-xgo-host).
+It pairs public Go signatures in `cfg.Declarations` with VM bindings and
+implicit imports. Use `host.RegisterExtensions(specs...)` for explicit
+imports only. Both check the entire batch before committing any changes.
+Reserve `host.AddPackage` for intentional overrides.
+
+Manual frontends can pass one or more `modfile.Import` values to
+`cfg.AddClassImports(file, imports...)`. The batch resolves the project once
+and keeps the original configuration intact on error.
+
+A declaration is a single Go file without imports. The
 cache reuses its types across edits and drops them when the host changes
 or removes that declaration. Declarations never become VM implementations.
 Source directories, module files and a successful custom import take

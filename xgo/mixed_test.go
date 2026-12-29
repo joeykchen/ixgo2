@@ -129,8 +129,7 @@ func TestCompileSnapshot(t *testing.T) {
 }
 
 func TestClassSnapshot(t *testing.T) {
-	h, project := workflow(t)
-	h = h.WithClasses(func(*xgo.Classes) (string, error) { return "", nil })
+	h, project := linkedWorkflow(t)
 	calls := map[string]int{}
 	h.Frontend.LookupClass = func(ext string) (*modfile.Project, bool) {
 		calls[ext]++

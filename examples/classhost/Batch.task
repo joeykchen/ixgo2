@@ -1,0 +1,3 @@
+var n int = 10
+n++
+record n

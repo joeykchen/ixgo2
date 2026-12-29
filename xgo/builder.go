@@ -13,7 +13,8 @@ import (
 // Builder compiles entry files for a framework. NewHost supplies a private
 // default host, created on first use and shared across builds. Options run
 // on an isolated copy before file discovery. Check may reject a source set.
-// Wrap adapts the result without running the program.
+// Wrap adapts the result without running the program. Only Open, Compile
+// and editor builds need it. ReadFiles, Publish and Write leave it unused.
 //
 // Set the fields before first use. Do not copy a Builder after first use.
 type Builder[T any] struct {
@@ -26,8 +27,8 @@ type Builder[T any] struct {
 }
 
 func (b *Builder[T]) host(opts []Option) (*Host, error) {
-	if b == nil || b.NewHost == nil || b.Wrap == nil {
-		return nil, errors.New("xgo: builder requires NewHost and Wrap")
+	if b == nil || b.NewHost == nil {
+		return nil, errors.New("xgo: builder requires NewHost")
 	}
 	b.once.Do(func() { b.base = b.NewHost() })
 	if len(opts) == 0 {
@@ -70,9 +71,12 @@ func (b *Builder[T]) read(dir fs.FS, platform string, opts []Option) (Host, map[
 // Open selects and compiles entry files using the same configured host.
 // Use Host.CompileFS to resolve imports from the local module.
 func (b *Builder[T]) Open(dir fs.FS, opts ...Option) (T, error) {
+	var zero T
+	if b == nil || b.Wrap == nil {
+		return zero, errMissingWrap
+	}
 	h, files, err := b.read(dir, "", opts)
 	if err != nil {
-		var zero T
 		return zero, err
 	}
 	return b.wrap(h, files, nil)
@@ -117,10 +121,15 @@ func (e *Editor[T]) Compile(files map[string][]byte) (T, error) {
 	return e.builder.build(files, e.opts, e)
 }
 
+var errMissingWrap = errors.New("xgo: builder requires Wrap to return a program")
+
 func (b *Builder[T]) build(files map[string][]byte, opts []Option, e *Editor[T]) (T, error) {
+	var zero T
+	if b == nil || b.Wrap == nil {
+		return zero, errMissingWrap
+	}
 	h, err := b.host(opts)
 	if err != nil {
-		var zero T
 		return zero, err
 	}
 	return b.wrap(*h, files, e)

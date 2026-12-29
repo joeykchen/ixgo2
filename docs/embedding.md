@@ -71,7 +71,7 @@ XGo 宿主可用 `source, err := xgo.NewHost(host)`。两种编译入口都继�
 
 需要自定义编译参数时使用 `fsys.CompileWithOptions(root, bindings, opt)`。显式注册的源码包优先于模块目录。如果导入的显式源码包没有文件，编译器会报告该包缺少 Go 文件。入口目录缺少 `go.mod` 时，普通编译保留调用方通过 `WithModule` 提供的加载器。外部源码可由 `opt.ImportSource` 返回源码和该包的资源目录，返回三个 `nil` 让内置加载器继续处理。
 
-命令行工具需要向磁盘写入字节码和诊断文件时，可用 [`fsys.GuardOutputs(root, paths...)`](../fsys/outputs.go) 先检查输出路径，再把返回的文件系统交给编译器。显式列出源文件时用 `fsys.CheckOutputs(inputs, paths...)`。两者都会检查已有文件的身份，防止经硬链接或符号链接覆盖输入。需要同时输出计划时，在写入镜像前调用 `fsys.WritePlan(planPath, imagePath, linked, host)`。它会检查新文件在当前文件系统上是否重名，包括大小写折叠造成的冲突。
+命令行工具需要向磁盘写入字节码和诊断文件时，可用 [`fsys.GuardOutputs(root, paths...)`](../fsys/outputs.go) 先检查输出路径，再把返回的文件系统交给编译器。显式列出源文件时用 `fsys.CheckOutputs(inputs, paths...)`。两者都会检查已有文件的身份，防止经硬链接或符号链接覆盖输入。用 `fsys.PlanOutput(planPath, linked, host)` 准备可选的执行计划，再把计划、镜像、清单一起传给 `fsys.WriteOutputs`。写入前会按实际文件身份检查整批路径，包括新文件因大小写折叠或 Unicode 规范化造成的重名。写入期间应保持路径稳定。I/O 失败时，已有文件可能已部分更新。
 
 用 `fsys.CompileTests(root, bindings, opt, driver)` 加载根目录的包内测试和外部测试包。依赖包只加载普通源码。`driver` 接收包内、包外两个导入路径并返回入口源码，缺失的路径为空字符串。传 `nil` 只初始化包。宿主负责选择测试入口，加载器不会自动发现 `testing.T` 测试。
 

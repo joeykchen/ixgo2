@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/goplus/mod/modfile"
 	"github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/typecheck"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
@@ -96,18 +97,27 @@ func WithExtensions(filename string, specs ...ExtensionSpec) Option {
 	return extensionOption(filename, slices.Clone(specs))
 }
 
+// Prepare the list once. Each application resolves it against its own
+// project after installing every declaration and before creating bindings.
 func extensionOption(filename string, specs []ExtensionSpec) Option {
-	return func(h *Host) error { return h.register(filename, specs) }
+	var imports []modfile.Import
+	if filename != "" {
+		imports = make([]modfile.Import, len(specs))
+		for i, spec := range specs {
+			imports[i] = modfile.Import{Path: spec.PackagePath, Name: spec.Alias}
+		}
+	}
+	return func(h *Host) error { return h.register(filename, specs, imports) }
 }
 
 // RegisterExtensions installs packages for explicit import. Checks cover
 // declarations, source directories and bindings without invoking importers.
 // A conflict leaves the host unchanged. Use WithExtensions for class imports.
 func (h *Host) RegisterExtensions(specs ...ExtensionSpec) error {
-	return h.register("", specs)
+	return h.register("", specs, nil)
 }
 
-func (h *Host) register(filename string, specs []ExtensionSpec) error {
+func (h *Host) register(filename string, specs []ExtensionSpec, imports []modfile.Import) error {
 	if h == nil {
 		return fmt.Errorf("xgo: nil host")
 	}
@@ -128,11 +138,9 @@ func (h *Host) register(filename string, specs []ExtensionSpec) error {
 			return fmt.Errorf("xgo: package %q already registered", path)
 		}
 		next.Frontend.Declarations[path] = s.Declarations
-		if filename != "" {
-			if err := next.Frontend.AddClassImport(filename, s.Alias, path); err != nil {
-				return err
-			}
-		}
+	}
+	if err := next.Frontend.AddClassImports(filename, imports...); err != nil {
+		return err
 	}
 	for i, spec := range specs {
 		bindings, err := next.extensionBindings(spec)

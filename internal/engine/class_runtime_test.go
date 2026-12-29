@@ -28,7 +28,7 @@ func TestClassMountRejectsForeignObjectsBeforeConstructing(t *testing.T) {
 		{"wrong prototype", receiver(i, 1), receiver(i, 1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			model := ClassModel{New: func(...string) any { t.Fatal("native factory saw an invalid project"); return nil }, Lookup: func(any, string) any { return nil }, Register: func(any, host.ClassInstance) {}}
+			model := host.ClassModel{New: func(...string) any { t.Fatal("native factory saw an invalid project"); return nil }, Lookup: func(any, string) any { return nil }, Register: func(any, host.ClassInstance) {}}
 			defer func() {
 				if recover() == nil {
 					t.Fatal("accepted mismatched class receiver")

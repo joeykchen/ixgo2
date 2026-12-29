@@ -91,16 +91,15 @@ return app.RunSession()
 spec := bundle.Spec{Name: "queue"}
 loader := spec.Loader(player.NewHost())
 
-// 离线构建端
-pin, err := xgo.Write(host.NewBuilder(), src, loader, xgo.Outputs{
-    Image: filepath.Join(dest, bundle.BytecodeFile),
-    Manifest: filepath.Join(dest, bundle.ManifestFile),
-})
+// 离线构建端，dest 是已有的输出目录
+pin, err := xgo.Write(host.NewBuilder(), src, loader, xgo.ReleaseDir(dest))
 if err != nil { return err }
 
 // 播放端只需要 player 和 bundle
 app, err := loader.Open(os.DirFS(dest))
 ```
+
+`xgo.ReleaseDir(dest)` 使用默认文件名 `program.ixb` 和 `program.ixb.json`。自定义路径、只写镜像或需要执行计划时，传入 `xgo.Outputs`。构建端和播放器可以使用不同的程序类型。`Write` 不会调用两端的 `Wrap`。
 
 `xgo.Write` 与 `xgo.Publish` 按播放器目标平台选择源码，源码宿主和播放器显式指定不同目标时会报错。`xgo.Write` 会链接最终字节，记录源码钩子运行之前选中的文件和 API 归档的 SHA-256，并返回清单摘要 `pin`。只需要内存镜像时用 `xgo.Publish(builder, src, player.NewHost(), opts...)`，可直接访问 `Data`、`Manifest`、`Linked` 和两项输入摘要。两条路径都不执行脚本初始化。附带资源时两端约定相同的 `spec.Resources = &bundle.Resources{Root: "forms"}`，调用方负责把资源复制到发布目录。
 
@@ -168,7 +167,11 @@ go run ./examples/classhost
 go test ./examples/classhost
 ```
 
-`-classhooks` 默认开启全部能力，前缀是 `XGo`。单独传 `-classhooks APP` 可统一替换前缀。指定列表时只生成列出的能力。用 `-classhooks=:fields,groups` 保留默认前缀，或用 `-classhooks=Job:name,clone,groups` 同时改名。只需要入口和对象身份时使用 `-classhooks=-`。
+用 `p.Original("Batch")` 取得原始任务，名称不存在时返回 `nil`。`p.NewWork(name)` 创建属于当前项目的原生对象。克隆时调用 `child.JobCloneMain(parent)` 继承父对象的当前状态。新成员通过 `p.JobSetGroup` 加入分组后得到独立的初始状态。原件索引和脚本实例由生成的类型管理。
+
+生成器从项目和工作接口推断前缀与能力，只认签名完全匹配、基类还没有提供的方法。比如 [任务队列](../examples/classhost/) 的入口要求 `JobClassName`、`JobCloneMain` 和两个分组方法，生成时就省去了字段访问器。入口未要求任何钩子时，默认生成全套 `XGo` 方法，供可选接口断言使用。
+
+前缀有冲突或还需要可选方法时，用 `-classhooks` 显式指定完整集合。`-classhooks APP` 开启全部能力，`-classhooks=:fields,groups` 使用默认前缀，`-classhooks=Job:name,clone,groups` 同时改名。只需要入口和对象身份时使用 `-classhooks=-`。
 
 | 选项 | 由包装类提供的方法 | 宿主获得的能力 |
 | --- | --- | --- |
@@ -183,17 +186,17 @@ go test ./examples/classhost
 
 ### 挂载计划与发布
 
-运行 `ixgo2gen host -classpkg classes` 可从框架接口推导类计划。手写宿主通过 `host.WithLifecycle(xgo.ClassLifecycle{Factory: "Build"})` 指定工厂，用 [`runtime.ClassModel`](../internal/engine/class_runtime.go) 创建、查找和注册原生对象。脚本基类提供 `XgoAttach`，项目基类还需提供 `XgoNative`。参见[启动、字段复制和分组示例](../xgo/mount_test.go)。
+运行 `ixgo2gen host -classpkg classes` 可从框架接口推导类计划。手写宿主通过 `host.WithLifecycle(xgo.ClassLifecycle{Factory: "Build"})` 指定工厂，用 [`runtime.ClassModel`](../internal/host/class.go) 创建、查找和注册原生对象。脚本基类提供 `XgoAttach`，项目基类还需提供 `XgoNative`。参见[启动、字段复制和分组示例](../xgo/mount_test.go)。
 
 用 `WithLifecycle` 配置的宿主（含生成的类宿主）可以调用 `program, plan, err := host.CompileProject(files)`。成功后，`plan.Works` 按构造函数接收的顺序排列。`plan.Root.Fields` 和各工作类的 `Fields` 列出需要取址或复制的字段。只启用克隆时，具名值可以只有复制方法，`FieldPtr` 对它返回 `nil`。运行时将一份 `runtime.ClassInstance` 挂到每个原生对象上。同一程序的实例共享类名、字段索引和复制规则。计划可独立保存，不持有语法树或宿主回调。普通脚本继续使用 `Compile`。
 
-请让编译端和播放器使用相同的前缀和能力集合。使用发布清单和 `Publisher.Load` 可以校验入口适配器版本。直接用 `LoadBytecode` 不校验清单。
+请让编译端和播放器使用相同的前缀和能力集合。使用发布清单和 `runtime.Host.Load` 可以校验入口适配器版本。直接用 `LoadBytecode` 不校验清单。
 
 在宿主模块里运行 `go generate`，让生成器和脚本编译器使用相同的 Go 工具链和 `golang.org/x/tools` 版本。出现 `unstable iexport format version` 时，检查 `go list -m golang.org/x/tools` 的结果，再在宿主模块内重新生成绑定和 `api.zip`。只加载字节码的播放器不读取这个类型归档。
 
 需要在播放器中按工厂启动时，检查 `plan.Factory` 非空，再调用 `runtime.MarshalEntryPoints(program, plan.Factory)`。若还需独立启动主入口或其他事件，也要一并保留。类计划随字节码一并发布，加载后用 `program.Classes()` 或 `instance.Classes()` 读取独立副本。
 
-框架有多种工作类时，可以在入口适配器中按调用顺序整理参数，再调用 `ClassRuntime.Mount`。详见[多工作类示例](../xgo/work_groups_test.go)。只需添加 Go 声明或保护初始化语句时，使用 `WithClasses` 回调和 `Compile`。同一宿主的 `Compile` 复用类型缓存。
+框架有多种工作类时，可以在入口适配器中按调用顺序整理参数，再调用 `ClassRuntime.Mount`。详见[多工作类示例](../xgo/work_groups_test.go)。要直接检查或修改语法树，可在 `Host.OnSource` 中调用 `xgo.DiscoverClasses(src, src.Project)`。示例见 [TestDiscoverClasses](../xgo/classes_test.go)。使用 `WithLifecycle` 时，同一宿主的 `Compile` 复用类型缓存。
 
 从项目根目录读取入口文件时可用 `host.ReadFiles(dir)`。预览工具可调用 `program, match, err := host.CompileSnapshot(files)`。编译成功后，`match(nextFiles)` 用本次解析的文件内容判断能否复用程序，忽略资源和未选中的文件。匹配器沿用同一目标平台、构建标签和类配置。依赖或宿主配置变化时请重新编译。仅需独立快照时仍可使用 `host.SourceMatcher(files)`。
 

@@ -6,12 +6,17 @@ import (
 	"fmt"
 	"go/types"
 	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
 
+	"github.com/goplus/mod/modfile"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/runtime/bundle"
 	"github.com/joeykchen/ixgo2/xgo"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
@@ -106,6 +111,94 @@ func TestBuilderRelease(t *testing.T) {
 	}
 }
 
+func TestWriteIndependentPlayers(t *testing.T) {
+	src := fstest.MapFS{"main.xgo": {Data: []byte("n := 42; _ = n")}}
+	b := &xgo.Builder[string]{
+		NewHost: func() xgo.Host { return xgo.Host{} },
+		Wrap:    func(*ixgo2.Program) string { t.Fatal("publisher wrapped the source program"); return "" },
+	}
+	wraps := 0
+	player := bundle.Loader[*ixgo2.Program]{
+		Host: ixgo2.Host{Entries: []string{"main"}},
+		Spec: bundle.Spec{Name: "task"},
+		Wrap: func(p *ixgo2.Program) *ixgo2.Program { wraps++; return p },
+	}
+	dir := t.TempDir()
+	if _, err := xgo.Write(b, src, player, xgo.ReleaseDir("")); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatal("missing output directory", err)
+	}
+	pin, err := xgo.Write(b, src, player, xgo.ReleaseDir(dir))
+	if err != nil || !bundle.ValidSHA256(pin) || wraps != 0 {
+		t.Fatal(pin, wraps, err)
+	}
+	checkMain(t)(player.Open(os.DirFS(dir)))
+	if wraps != 1 {
+		t.Fatal("the player should wrap the linked program once")
+	}
+}
+
+func TestWriteOutputAliases(t *testing.T) {
+	src := fstest.MapFS{"main.xgo": {Data: []byte("n := 42; _ = n")}}
+	b := &xgo.Builder[int]{NewHost: func() xgo.Host { return xgo.Host{} }, Wrap: func(*ixgo2.Program) int { return 1 }}
+	player := bundle.Spec{Name: "task"}.Loader(ixgo2.Host{Entries: []string{"main"}})
+	for _, alias := range []string{"PROGRAM.IXB", "PLAN.JSON"} {
+		t.Run(alias, func(t *testing.T) {
+			dir := t.TempDir()
+			out := xgo.ReleaseDir(dir)
+			out.Plan = filepath.Join(dir, "plan.json")
+			out.Manifest = filepath.Join(dir, alias)
+			// Leave the aliased pair absent. An unrelated existing output
+			// must keep its contents even when it comes first in write order.
+			prior, upper := out.Image, "PROGRAM.IXB"
+			if alias == upper {
+				prior, upper = out.Plan, "PLAN.JSON"
+			}
+			if err := os.WriteFile(prior, []byte("prior"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, probe := os.Stat(filepath.Join(dir, upper))
+			pin, err := xgo.Write(b, src, player, out)
+			if os.IsNotExist(probe) {
+				if err != nil || !bundle.ValidSHA256(pin) {
+					t.Fatal("distinct outputs", pin, err)
+				}
+				return
+			}
+			if probe != nil || pin != "" || err == nil || !strings.Contains(err.Error(), "duplicate output") {
+				t.Fatalf("alias accepted or unexpected error, probe=%v pin=%q err=%v", probe, pin, err)
+			}
+			if data, err := os.ReadFile(prior); err != nil || string(data) != "prior" {
+				t.Fatalf("changed prior file %q, %v", data, err)
+			}
+			if _, err := os.Stat(out.Manifest); !os.IsNotExist(err) {
+				t.Fatal("left a new output behind", err)
+			}
+		})
+	}
+}
+
+func TestBuilderWithoutWrap(t *testing.T) {
+	created := 0
+	b := &xgo.Builder[int]{NewHost: func() xgo.Host { created++; return xgo.Host{} }}
+	src := fstest.MapFS{"main.xgo": {Data: []byte("n := 42; _ = n")}}
+	if _, err := b.Open(src); err == nil {
+		t.Fatal("Open requires Wrap")
+	}
+	if _, err := b.Compile(nil); err == nil {
+		t.Fatal("Compile requires Wrap")
+	}
+	if _, err := b.NewEditor().Compile(nil); err == nil || created != 0 {
+		t.Fatal(created, err)
+	}
+	if _, err := b.ReadFiles(src); err != nil {
+		t.Fatal(err)
+	}
+	l := bundle.Loader[bool]{Host: ixgo2.Host{Entries: []string{"main"}}, Spec: bundle.Spec{Name: "task"}}
+	if _, err := xgo.Write(b, src, l, xgo.ReleaseDir(t.TempDir())); err != nil || created != 1 {
+		t.Fatal(created, err)
+	}
+}
+
 func TestBuilderConcurrentOptions(t *testing.T) {
 	var created atomic.Int32
 	b := xgo.Builder[*ixgo2.Program]{
@@ -162,7 +255,7 @@ func TestPrivateHostOptions(t *testing.T) {
 	register := func(next *xgo.Host) error {
 		seen = next
 		next.Bindings[key] = 1
-		return next.Frontend.AddClassImport("main.flow", "tools", key)
+		return next.Frontend.AddClassImports("main.flow", modfile.Import{Name: "tools", Path: key})
 	}
 	failed := func(next *xgo.Host) error { next.Frontend.API[0] ^= 1; return fs.ErrInvalid }
 	if p, err := h.With(register, failed); p != nil || !errors.Is(err, fs.ErrInvalid) {

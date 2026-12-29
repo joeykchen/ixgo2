@@ -15,7 +15,7 @@ import (
 func ixgenBuildBindings() ixgo2.Bindings {
 	ixgenTable := ixgo2.Bindings{
 		"github.com/joeykchen/ixgo2/examples/classhost/jobs":                ixgo2.SourceFingerprint("972c37b79bd974e9c52a9a3f4a9bf00c6ce5ce8ed22a8348bdf8869ab19d763f"),
-		"github.com/joeykchen/ixgo2/examples/classhost/jobs.XGot_Plan_Main": ixgo2.BindClasses(ixgo2.ClassModel{New: XgoNew, Lookup: classes.Lookup, Register: classes.Register, Group: classes.BindGroup}),
+		"github.com/joeykchen/ixgo2/examples/classhost/jobs.XGot_Plan_Main": ixgo2.BindClasses(classes.Model()),
 		"github.com/joeykchen/ixgo2/examples/classhost/jobs.XgoNew": ixgo2.HostSpec{GoFunc: XgoNew, Invoke: func(f ixgo2.CallFrame) {
 			f.SetAny(0, XgoNew(ixgo2.HostSlice[string](f, 0)...))
 		}},
@@ -46,12 +46,12 @@ func NewHost(extensions ...ixgo2.ExtensionSpec) ixgo2.Host {
 	h.Extensions = append([]ixgo2.ExtensionSpec(nil), extensions...)
 	return h
 }
-func resolveProject(v any) *jobs.Plan  { return &v.(*classes.Plan).Plan }
+
 func resolveWork(v any) *jobs.TaskBase { return &v.(*classes.Task).TaskBase }
-func resolvePeer(v jobs.Task) any      { return classes.Peer(v) }
-func XgoNew(names ...string) any       { return classes.New(names...) }
-func XgoMakeWork() any                 { return new(classes.Task) }
-func XgoLaunch(v any)                  { v.(*classes.Plan).Main() }
+
+func XgoNew(names ...string) any { return classes.New(names...) }
+func XgoMakeWork() any           { return new(classes.Task) }
+func XgoLaunch(v any)            { v.(*classes.Plan).Main() }
 
 // XgoNewPlanEntry names the constructor to retain in a published program.
 const XgoNewPlanEntry = "XgoNewPlan"
@@ -88,7 +88,7 @@ var ixgenContracts = [...]struct {
 	name     string
 	revision uint64
 }{
-	{"github.com/joeykchen/ixgo2/examples/classhost/jobs.XGot_Plan_Main", 0x980f88c0cd23fd1a}, {"github.com/joeykchen/ixgo2/examples/classhost/jobs.XgoLaunch", 0x0fdcc1f08e4d61b0}, {"github.com/joeykchen/ixgo2/examples/classhost/jobs.XgoMakeWork", 0xb997df47b21267ae},
+	{"github.com/joeykchen/ixgo2/examples/classhost/jobs.XGot_Plan_Main", 0x089ecbd091bf66da}, {"github.com/joeykchen/ixgo2/examples/classhost/jobs.XgoLaunch", 0x0fdcc1f08e4d61b0}, {"github.com/joeykchen/ixgo2/examples/classhost/jobs.XgoMakeWork", 0xb997df47b21267ae},
 	{"github.com/joeykchen/ixgo2/examples/classhost/jobs.XgoNew", 0x728a5352a7feb1fd}, {"github.com/joeykchen/ixgo2/examples/classhost/jobs.XgoTaskBaseRecord", 0x6232beba7b8b52ad},
 }
 

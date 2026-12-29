@@ -64,6 +64,7 @@ type generator struct {
 	frontend *bindingFile // shares the binding file unless -runtime splits the packages
 	builtinIndex
 	cacheBindings       bool
+	classResolvers      bool
 	seen                map[string]bool
 	stubs               map[string]*scriptPackage
 	scalars             map[types.Type]scalarMapping
@@ -574,7 +575,7 @@ func (g *generator) source(packageName, buildTag string) ([]byte, error) {
 		src.WriteString(enumValue)
 	}
 	src.WriteString(g.wrappers.String())
-	if g.contracts != nil || g.image.Hosts != nil {
+	if g.contracts != nil || g.image.Hosts != nil || g.classResolvers {
 		return g.finishBindings(src)
 	}
 	return format.Source(src.Bytes())

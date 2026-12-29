@@ -15,8 +15,7 @@ import (
 )
 
 func TestHostExportCache(t *testing.T) {
-	h, project := workflow(t)
-	h = h.WithClasses(func(*xgo.Classes) (string, error) { return "", nil })
+	h, project := linkedWorkflow(t)
 	var framework *types.Package
 	h.OnSource = func(src *xgofront.Source, _ *types.Info) error {
 		pkg, err := src.Imports.Import(project.PkgPaths[0])

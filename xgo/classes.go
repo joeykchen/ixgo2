@@ -3,7 +3,6 @@ package xgo
 import (
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"go/types"
 	"slices"
 
@@ -13,34 +12,19 @@ import (
 	"github.com/joeykchen/ixgo2/xgofront"
 )
 
-// WithClasses returns a host that discovers the project's typed classes
-// before compiling. declare may guard initializers and return Go declarations
-// without a package clause or imports. Its type information is valid only
-// during the call. Compile reuses the host's export cache across edits.
-// Cached lowering and class hooks are serialized, so declare must not
-// reenter Compile on the same host. Compiler options may run concurrently.
-// CompileFS and CompileAST run declare
-// on their own trees. A nil callback disables class preparation.
-func (h Host) WithClasses(declare func(*Classes) (string, error)) Host {
-	h.classes = nil
-	if declare != nil {
-		h.classes = &classHost{declare: declare}
-	}
-	return h
-}
-
 // WithLifecycle links class projects to the native host. The
 // same host also accepts plain scripts, which skip class discovery and
 // still pass through OnSource with nil type information.
+// Compile reuses the export cache and serializes lowering, including
+// OnSource. The hook must not reenter Compile on the same host.
 func (h Host) WithLifecycle(l ClassLifecycle) Host {
-	h.classes = &classHost{lifecycle: &l}
+	h.classes = &classHost{lifecycle: l}
 	return h
 }
 
 type classHost struct {
-	lifecycle *ClassLifecycle
+	lifecycle ClassLifecycle
 	cache     xgofront.ExportCache
-	declare   func(*Classes) (string, error)
 	checks    typecheck.DeclarationCache
 }
 
@@ -64,7 +48,7 @@ func (h *classHost) detach(src *xgofront.Source, declarations map[string]string)
 func (h Host) prepareSource(src *xgofront.Source) (*dynamic.ClassPlan, error) {
 	var classes *Classes
 	var info *types.Info
-	if h.classes != nil && (src.Project != nil || h.classes.lifecycle == nil) {
+	if h.classes != nil && src.Project != nil {
 		var err error
 		classes, info, err = discoverClasses(src, src.Project, h.OnSource != nil)
 		if err != nil {
@@ -79,22 +63,7 @@ func (h Host) prepareSource(src *xgofront.Source) (*dynamic.ClassPlan, error) {
 	if classes == nil {
 		return nil, nil
 	}
-	if l := h.classes.lifecycle; l != nil {
-		return l.link(src.File, classes)
-	}
-	code, err := h.classes.declare(classes)
-	if err != nil || code == "" {
-		return nil, err
-	}
-	file, err := parser.ParseFile(src.Fset, "xgo_classes.go", "package "+src.File.Name.Name+"\n"+code, parser.SkipObjectResolution)
-	if err != nil {
-		return nil, err
-	}
-	if len(file.Imports) > 0 {
-		return nil, fmt.Errorf("xgo: class declarations cannot add imports")
-	}
-	src.File.Decls = append(src.File.Decls, file.Decls...)
-	return nil, nil
+	return h.classes.lifecycle.link(src.File, classes)
 }
 
 // Classes describes a checked XGo project in declaration order. The metadata

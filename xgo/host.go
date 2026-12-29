@@ -179,7 +179,7 @@ func (h Host) CompileSnapshot(files map[string][]byte) (*ixgo2.Program, func(map
 // its host-side description. The plan is also attached to the program and is
 // preserved when the class-aware program is published as bytecode.
 func (h Host) CompileProject(files map[string][]byte) (*ixgo2.Program, dynamic.ClassPlan, error) {
-	if h.classes == nil || h.classes.lifecycle == nil {
+	if h.classes == nil {
 		return nil, dynamic.ClassPlan{}, fmt.Errorf("xgo: CompileProject requires WithLifecycle")
 	}
 	p, _, err := h.compile(files, true)
@@ -249,7 +249,7 @@ func (h Host) CompileFS(root fs.FS) (*ixgo2.Program, error) {
 
 // CompileAST links a lowered tree. Explicit frontend and compiler targets
 // must match its target. Conflicting sources or patches cannot
-// replace constants already folded into the tree. WithClasses edits the
+// replace constants already folded into the tree. Class linking edits the
 // tree in place and requires a fresh tree for each compilation.
 func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
 	if src == nil {

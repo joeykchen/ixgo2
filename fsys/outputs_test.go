@@ -3,6 +3,7 @@ package fsys
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -39,21 +40,54 @@ func TestGuardOutputsBlocksProjectInputs(t *testing.T) {
 	}
 }
 
-func TestWritePlanFileConvergesCreationAndReplacement(t *testing.T) {
+func TestWriteOutputsCreatesAndReplaces(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "plan.json")
-	image := filepath.Join(dir, "image.bin")
-	if err := writePlanFile(path, image, []byte("first"), true); err != nil {
+	write := func(data string) error { return WriteOutputs(Output{Path: path, Data: []byte(data), Mode: 0600}) }
+	if err := write("first"); err != nil {
 		t.Fatal(err)
 	}
-	if err := writePlanFile(path, image, []byte("second"), false); err != nil {
+	if err := write("x"); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != "second" {
+	if string(data) != "x" {
 		t.Fatalf("plan = %q", data)
 	}
+}
+
+func TestWriteOutputsRollback(t *testing.T) {
+	dir := t.TempDir()
+	existing := filepath.Join(dir, "existing")
+	fresh := filepath.Join(dir, "fresh")
+	if err := os.WriteFile(existing, []byte("prior"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check := func(t *testing.T, path string) {
+		t.Helper()
+		err := WriteOutputs(Output{Path: existing, Data: []byte("changed")}, Output{}, Output{Path: path, Data: []byte("new")}, Output{Path: fresh})
+		if err == nil || !strings.Contains(err.Error(), "duplicate output") {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(fresh); !os.IsNotExist(err) {
+			t.Fatalf("left new file after conflict: %v", err)
+		}
+		if data, err := os.ReadFile(existing); err != nil || string(data) != "prior" {
+			t.Fatal(string(data), err)
+		}
+	}
+	check(t, fresh)
+	t.Run("dangling", func(t *testing.T) {
+		link := filepath.Join(dir, "link")
+		if err := os.Symlink("fresh", link); err != nil {
+			t.Skip(err)
+		}
+		check(t, link)
+		if got, err := os.Readlink(link); err != nil || got != "fresh" {
+			t.Fatal(got, err)
+		}
+	})
 }

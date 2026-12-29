@@ -408,13 +408,14 @@ func (c *classExport) importAlias(g *generator) string {
 func viewBinding(field string) string { return "XgoView" + field }
 
 func (c *classExport) bind(g *generator, pkg *types.Package) error {
+	g.classResolvers = true
 	target := c.importAlias(g)
 	fw := g.importAlias(pkg)
 	write := func(s string, args ...any) { fmt.Fprintf(&g.wrappers, s+"\n", args...) }
 	write("func resolveProject(v any) *%s.%s {return &v.(*%s.%s).%s}", fw, c.root, target, c.root, c.root)
 	write("func resolveWork(v any) *%s.%s {return &v.(*%s.%s).%s}", fw, c.base, target, c.wrapper, c.base)
 	if c.peer {
-		write("func resolvePeer(v %s.%s) any {return %s.Peer(v)}", fw, c.work, target)
+		write("func resolvePeer(v %s.%s) any {w,_:=v.(*%s.%s);return w.IXGoScriptObject()}", fw, c.work, target, c.wrapper)
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.views)) {
 		fields := c.views[name]
@@ -434,18 +435,14 @@ func (c *classExport) bind(g *generator, pkg *types.Package) error {
 		}
 		write("func resolveView%s(v any) %s {return %s}", name, typ, read)
 	}
-	write("func XgoNew(names ...string) any {return %s.New(names...)}", target)
+	write("func XgoNew(names ...string) any {return %s.%s(names...)}", target, c.helperName("New"))
 	write("func XgoMakeWork() any {return new(%s.%s)}", target, c.wrapper)
 	write("func XgoLaunch(v any) { v.(*%s.%s).Main() }", target, c.root)
 	entry := pkg.Path() + "." + c.entryFunc
 	if err := g.claim(entry); err != nil {
 		return err
 	}
-	group := ""
-	if c.hooks.Groups {
-		group = ",Group:" + target + ".BindGroup"
-	}
-	fmt.Fprintf(&g.calls, "%q:ixgo2.BindClasses(ixgo2.ClassModel{New:XgoNew,Lookup:%s.Lookup,Register:%s.Register%s}),\n", entry, target, target, group)
+	fmt.Fprintf(&g.calls, "%q:ixgo2.BindClasses(%s.%s()),\n", entry, target, c.helperName("Model"))
 	if g.contracts != nil {
 		g.contracts[entry] = bindingContract{script: c.hooks.mountContract()}
 	}

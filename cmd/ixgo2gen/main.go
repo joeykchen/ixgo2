@@ -86,7 +86,7 @@ func (opt *command) parse(flags *flag.FlagSet, args []string) error {
 	if mode == "host" || mode == "trim" {
 		flags.StringVar(&opt.hints, "hints", "", "Go file with framework directives (defaults to GOFILE under go generate)")
 		flags.StringVar(&opt.classPkg, "classpkg", "", "class package directory relative to the working directory (default dyn<framework> under the host output)")
-		flags.Func("classhooks", "class hooks Prefix[:name,fields,clone,groups] (default XGo, - disables)", func(value string) error {
+		flags.Func("classhooks", "class hooks Prefix[:name,fields,clone,groups] (infer from entry interfaces, fall back to XGo, - disables)", func(value string) error {
 			hooks, err := parseClassHooks(value)
 			opt.hooks = hooks
 			return err
@@ -423,70 +423,58 @@ type artifact struct {
 	data []byte // nil removes a paired, obsolete runtime binding
 }
 
-// Preserve duplicate destinations until the entire plan has been checked.
+// Include obsolete outputs in the identity check. Remove them only after
+// all replacements have succeeded.
 func (opt outputOptions) publish(inputs []string, files ...artifact) error {
 	paths := make([]string, len(files))
-	var reserved []string
-	defer func() {
-		for _, name := range reserved {
-			os.Remove(name)
-		}
-	}()
+	var writes []fsys.Output
+	var obsolete []string
 	for i, file := range files {
 		paths[i] = file.name
-		if !opt.check && file.data != nil {
-			if err := reserveOutput(file.name, &reserved); err != nil {
-				return err
-			}
+		if opt.check {
+			continue
 		}
+		if file.data == nil {
+			obsolete = append(obsolete, file.name)
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(file.name), 0755); err != nil {
+			return err
+		}
+		writes = append(writes, fsys.Output{Path: file.name, Data: file.data, Mode: 0644})
 	}
 	if err := fsys.CheckOutputs(inputs, paths...); err != nil {
 		return err
 	}
-	for _, file := range files {
-		if err := file.apply(opt.check); err != nil {
+	if opt.check {
+		for _, file := range files {
+			if err := file.check(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := fsys.WriteOutputs(writes...); err != nil {
+		return err
+	}
+	for _, name := range obsolete {
+		if err := os.Remove(name); err != nil {
 			return err
 		}
 	}
-	reserved = nil
 	return nil
 }
 
-// On a case-folding filesystem two different missing names may designate
-// the same file. Reserve them before comparing file IDs. Only names created
-// by this invocation can be removed on failure.
-func reserveOutput(name string, reserved *[]string) error {
-	if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
-		return err
+func (file artifact) check() error {
+	if file.data == nil {
+		return fmt.Errorf("%s: obsolete runtime bindings, regenerate without -check", file.name)
 	}
-	f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
-	if os.IsExist(err) {
-		return nil
-	}
+	got, err := os.ReadFile(file.name)
 	if err != nil {
 		return err
 	}
-	*reserved = append(*reserved, name)
-	return f.Close()
-}
-
-func (file artifact) apply(check bool) error {
-	name, want := file.name, file.data
-	if want == nil {
-		if check {
-			return fmt.Errorf("%s: obsolete runtime bindings, regenerate without -check", name)
-		}
-		return os.Remove(name)
-	}
-	if !check {
-		return os.WriteFile(name, want, 0644)
-	}
-	got, err := os.ReadFile(name)
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(got, want) {
-		return fmt.Errorf("%s: stale generated file, regenerate without -check", name)
+	if !bytes.Equal(got, file.data) {
+		return fmt.Errorf("%s: stale generated file, regenerate without -check", file.name)
 	}
 	return nil
 }

@@ -134,7 +134,7 @@ func TestSourceMatcher(t *testing.T) {
 
 func TestSourceMatcherWithClassImports(t *testing.T) {
 	cfg := xgofront.Config{GoxMod: read(t, "workflow/gox.mod")}
-	if err := cfg.AddClassImport("main.flow", "text", "fmt"); err != nil {
+	if err := cfg.AddClassImports("main.flow", modfile.Import{Name: "text", Path: "fmt"}); err != nil {
 		t.Fatal(err)
 	}
 	match, err := cfg.SourceMatcher(nil)
@@ -154,7 +154,7 @@ func TestSourceMatcherWithClassImports(t *testing.T) {
 func TestTrackSources(t *testing.T) {
 	files := map[string][]byte{"main.xgo": []byte("println 42"), "a.go": []byte("package main;const n=1")}
 	c := xgofront.Config{GoxMod: read(t, "workflow/gox.mod")}
-	if err := c.AddClassImport("main.flow", "text", "fmt"); err != nil {
+	if err := c.AddClassImports("main.flow", modfile.Import{Name: "text", Path: "fmt"}); err != nil {
 		t.Fatal(err)
 	}
 	var cache xgofront.ExportCache

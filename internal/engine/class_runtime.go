@@ -10,17 +10,6 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
-// ClassModel supplies native ownership only. The VM binds script methods,
-// copies records, resolves live field addresses and publishes group slices.
-// ClassModel is deliberately stateless so one generated model can be shared
-// by all programs and instances.
-type ClassModel struct {
-	New      func(names ...string) any
-	Lookup   func(root any, name string) any
-	Register func(native any, instance host.ClassInstance)
-	Group    func(root any, field, class string, publish func(int, func(int) any))
-}
-
 // ClassRuntime owns the VM side of a linked class plan for one instance.
 // Native callbacks stay in ClassModel. Every operation here validates script
 // object ownership and uses the instance's live field storage.
@@ -139,7 +128,7 @@ func (code *Code) ValidateClasses() error {
 // Mount is the VM-native class operation. XGo has already assigned its
 // work pointers. Validate their types and owners before allowing the native
 // factory to observe any part of the project.
-func (r ClassRuntime) Mount(m ClassModel, rootValue any, workValues []any) {
+func (r ClassRuntime) Mount(m host.ClassModel, rootValue any, workValues []any) {
 	i := r.instance
 	if i == nil {
 		panic("ixgo2: class runtime requires a linked instance")
@@ -177,7 +166,7 @@ func (r ClassRuntime) Mount(m ClassModel, rootValue any, workValues []any) {
 
 // BindClasses adapts the framework entry to the VM callback scheduler. The
 // linked lifecycle methods share the caller's frames, budget and cancellation.
-func BindClasses(m ClassModel) HostSpec {
+func BindClasses(m host.ClassModel) HostSpec {
 	return HostSpec{
 		GoFunc:  (func(any, ...any))(nil),
 		reenter: true,

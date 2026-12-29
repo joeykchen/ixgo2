@@ -693,9 +693,15 @@ An explicit script main retains its own startup logic. See the
   `ixgo2.BindClasses(model)`. Compilation resolves class methods, live fields and
   group prototypes. The VM checks instance ownership before calling the
   factory, forks from the current parent and publishes complete group slices.
-  Each native object receives one `runtime.ClassInstance` through `Register`.
-  Its typed `Data` field is nil before mounting. For a custom lifecycle, use
-  `dynamic.NewInstance` or implement the same interface and call `Register`.
+  Use `p.Original("Batch")` to look up a typed original. An unknown name
+  returns nil. `p.NewWork(name)` creates a native object in the same project
+  for a clone or a new group member. Its script state is attached by the
+  clone or group hook. The original index and script storage stay private.
+  If the project already provides `Original`, `NewWork` or `Group`, the
+  generator appends underscores to the helper to preserve the native API.
+
+  For a custom lifecycle, use `classes.Model().Register(obj, instance)` with
+  `dynamic.NewInstance` or another implementation of `runtime.ClassInstance`.
   Entry, clone and field access always use the attached instance.
   Its `FieldPtr` uses the shared class layout and returns the same live
   pointer on repeated calls. Address methods run once at attachment time.
@@ -703,20 +709,26 @@ An explicit script main retains its own startup logic. See the
   or per-project setup source is required. A hand-written host can invoke the
   same checked VM primitive with `instance.ClassRuntime().Mount(model, root,
   works)` and keep only its native ownership callbacks in `ClassModel`.
-- The default `-classhooks XGo` generates all four capabilities. A prefix
-  alone selects the same set under different method names. Use
-  `-classhooks=-` to keep only entry callbacks and object identity.
-  To select a subset, use `-classhooks=:fields,groups` or combine a
-  prefix with the list as in `-classhooks=Job:name,clone,groups`.
-  The [job queue](../../examples/classhost/) runs without a field accessor.
-  Each capability is independent.
+- The generator infers the prefix and required hooks from the entry
+  interfaces, including embedded methods. Only exact signatures that
+  the native bases do not supply are considered. The
+  [job queue](../../examples/classhost/) declares `JobClassName`,
+  `JobCloneMain`, `JobGroupClass` and `JobSetGroup` and needs no flags
+  or field accessor. Either group method enables the pair.
+- If the launcher leaves all hooks optional, the generator emits the
+  complete `XGo` set. When mixing required and optional hooks, pass
+  `-classhooks` to specify the complete set you need. Conflicting
+  prefixes require explicit selection. A prefix alone selects all hooks,
+  `-classhooks=:fields,groups` selects two with the `XGo` prefix, and
+  `-classhooks=Job:name,clone,groups` selects three with a custom prefix.
+  Use `-classhooks=-` for entry callbacks and object identity alone.
 
   | Capability | Generated methods with the default prefix |
   | --- | --- |
   | `name` | `XGoClassName` on work classes |
   | `fields` | `XGoFieldPtr` on both project and work classes |
   | `clone` | `XGoCloneMain` on work classes |
-  | `groups` | `XGoGroupClass`, `XGoSetGroup`, `DeclareGroup` and `Group` on the project |
+  | `groups` | `XGoGroupClass`, `XGoSetGroup` and `Group` on the project |
 
   Omitting `groups` leaves a native method named `Group` available.
   Omitting `fields` retains copy methods needed by clones without exposing
@@ -879,7 +891,10 @@ The host owns constructors and custom launchers. See the
 ### Host-managed projects
 
 Run `ixgo2gen host -classpkg classes` to derive the project factory and
-work adapters from the framework declaration. The generated `NewHost()`
+work adapters from the framework declaration. The classes package exposes
+the concrete `New` constructor and `Model` for VM attachment. If a generated
+type already owns either name, the generator appends underscores to the
+constructor name until it is available. The generated `NewHost()`
 accepts both class projects and plain scripts. See the
 [project factory test](host_test.go).
 
@@ -893,7 +908,9 @@ that publishes an entire group. The VM retains entry points, field addresses
 and clone rules in the class plan. See the [field tests](../../xgo/mount_test.go)
 and the [adapter for multiple work types](../../xgo/work_groups_test.go).
 
-Call `Host.WithClasses` to generate custom declarations for `Compile`.
+Use `Host.OnSource` for custom AST changes. For a standalone inspection
+of a class project, call `xgo.DiscoverClasses(src, src.Project)` in the
+hook. See [TestDiscoverClasses](../../xgo/classes_test.go).
 `CompileProject` requires a linked lifecycle. Rebuild host bindings, images
 and publication manifests together when changing the class protocol.
 

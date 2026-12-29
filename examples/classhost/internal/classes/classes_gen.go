@@ -8,71 +8,82 @@ import (
 	"github.com/joeykchen/ixgo2/xgo/dynamic"
 )
 
-// Instance is the script side of a project or work class.
-type Instance = dynamic.Instance
-
 // Plan owns the original work classes in declaration order.
 type Plan struct {
 	framework.Plan
-	Tasks  map[string]*Task
-	Data   Instance
-	order  []framework.Task
-	groups dynamic.Groups[Task]
+	originals map[string]*Task
+	data      dynamic.Instance
+	order     []framework.Task
+	groups    dynamic.Groups[Task]
 }
 
 // Task is a native work class with per-instance script storage.
 type Task struct {
 	framework.TaskBase
 	Plan  *Plan
-	Class string
-	Data  Instance
+	class string
+	data  dynamic.Instance
 }
 
 // New creates the original work classes in declaration order.
 func New(names ...string) *Plan {
-	p := &Plan{Tasks: make(map[string]*Task, len(names)), order: make([]framework.Task, len(names))}
+	p := &Plan{originals: make(map[string]*Task, len(names)), order: make([]framework.Task, len(names))}
 	for i, name := range names {
-		if name == "" || p.Tasks[name] != nil {
+		if name == "" || p.originals[name] != nil {
 			panic("empty or duplicate class: " + name)
 		}
-		w := &Task{Plan: p, Class: name}
-		p.Tasks[name], p.order[i] = w, w
+		w := p.NewWork(name)
+		p.originals[name], p.order[i] = w, w
 	}
 	return p
 }
 
+// Original returns the original work class, or nil for an unknown name.
+func (p *Plan) Original(name string) *Task { return p.originals[name] }
+
+// NewWork creates a native work object for cloning or group membership.
+// It has no script state until attached by the corresponding hook.
+func (p *Plan) NewWork(class string) *Task { return &Task{Plan: p, class: class} }
+
 // Main enters the native framework.
 func (p *Plan) Main()                { framework.XGot_Plan_Main(p, p.order...) }
-func (p *Plan) MainEntry()           { dynamic.Run(p.Data) }
-func (w *Task) Main()                { dynamic.Run(w.Data) }
-func (w *Task) JobClassName() string { return w.Class }
+func (p *Plan) MainEntry()           { dynamic.Run(p.data) }
+func (w *Task) Main()                { dynamic.Run(w.data) }
+func (w *Task) JobClassName() string { return w.class }
 func (w *Task) JobCloneMain(source framework.Task) {
-	w.Data = nil
-	if parent := source.(*Task).Data; parent != nil && parent.Fork(w) {
+	w.data = nil
+	if parent := source.(*Task).data; parent != nil && parent.Fork(w) {
 		w.Main()
 	}
 }
 
-func (p *Plan) DeclareGroup(name, class string, publish func([]*Task)) {
-	p.groups.Declare(p.Tasks, name, class, publish)
-}
 func (p *Plan) Group(name string) []*Task        { return p.groups.Items(name) }
 func (p *Plan) JobGroupClass(name string) string { return p.groups.Class(name) }
 func (p *Plan) JobSetGroup(name string, values []framework.Task) {
 	dynamic.Replace(&p.groups, name, values, func(w *Task, class string) bool {
-		return w.Plan == p && w.Class == class && w != p.Tasks[class]
-	}, func(w *Task) { w.Data = nil })
+		return w.Plan == p && w.class == class && w != p.originals[class]
+	}, func(w *Task) { w.data = nil })
 }
 
-// Register attaches the VM instance directly to the native object.
-func Register(owner any, inst Instance) {
-	switch obj := owner.(type) {
-	case *Plan:
-		obj.Data = inst
-	case *Task:
-		obj.Data = inst
-	default:
-		panic("dynamic: invalid native class")
+// Model connects the native project and its work classes to the script.
+func Model() dynamic.ClassModel {
+	return dynamic.ClassModel{
+		New:    func(names ...string) any { return New(names...) },
+		Lookup: func(owner any, name string) any { return owner.(*Plan).Original(name) },
+		Register: func(owner any, inst dynamic.Instance) {
+			switch obj := owner.(type) {
+			case *Plan:
+				obj.data = inst
+			case *Task:
+				obj.data = inst
+			default:
+				panic("dynamic: invalid native class")
+			}
+		},
+		Group: func(owner any, field, class string, publish func(int, func(int) any)) {
+			p := owner.(*Plan)
+			p.groups.Declare(p.originals, field, class, dynamic.Publisher[Task](publish))
+		},
 	}
 }
 
@@ -81,7 +92,7 @@ func (p *Plan) IXGoScriptObject() any {
 	if p == nil {
 		return nil
 	}
-	return dynamic.Self(p.Data)
+	return dynamic.Self(p.data)
 }
 
 // IXGoScriptObject returns the attached script object for callback arguments.
@@ -89,16 +100,5 @@ func (w *Task) IXGoScriptObject() any {
 	if w == nil {
 		return nil
 	}
-	return dynamic.Self(w.Data)
-}
-
-// Peer returns the exact script instance, including for same-name clones.
-func Peer(v any) any {
-	w, _ := v.(*Task)
-	return w.IXGoScriptObject()
-}
-
-func Lookup(owner any, name string) any { return owner.(*Plan).Tasks[name] }
-func BindGroup(owner any, field, class string, publish func(int, func(int) any)) {
-	owner.(*Plan).DeclareGroup(field, class, dynamic.Publisher[Task](publish))
+	return dynamic.Self(w.data)
 }

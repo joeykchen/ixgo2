@@ -2,9 +2,7 @@ package main
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
-	"testing/fstest"
 
 	"github.com/joeykchen/ixgo2/examples/classhost/internal/host"
 	player "github.com/joeykchen/ixgo2/examples/classhost/internal/host/runtime"
@@ -14,7 +12,7 @@ import (
 )
 
 func TestQueue(t *testing.T) {
-	app, err := compile()
+	app, err := host.NewBuilder().Open(queue)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,19 +38,10 @@ func TestQueue(t *testing.T) {
 }
 
 func TestQueueRelease(t *testing.T) {
-	src := fstest.MapFS{
-		"main.plan":  {Data: []byte("var Queue []*Batch")},
-		"Batch.task": {Data: []byte("var n int = 10\nn++\nrecord n")},
-	}
-	b := host.NewBuilder()
 	spec := bundle.Spec{Name: "queue"}
 	loader := spec.Loader(player.NewHost())
 	dir := t.TempDir()
-	out := xgo.Outputs{
-		Image:    filepath.Join(dir, bundle.BytecodeFile),
-		Manifest: filepath.Join(dir, bundle.ManifestFile),
-	}
-	pin, err := xgo.Write(b, src, loader, out)
+	pin, err := xgo.Write(host.NewBuilder(), queue, loader, xgo.ReleaseDir(dir))
 	if err != nil || !bundle.ValidSHA256(pin) {
 		t.Fatal(pin, err)
 	}

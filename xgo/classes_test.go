@@ -45,6 +45,17 @@ func workflowWithSource(t *testing.T, source string) (xgo.Host, *modfile.Project
 	return xgo.Host{Frontend: cfg, Bindings: bindings}, project
 }
 
+func linkedWorkflow(t *testing.T) (xgo.Host, *modfile.Project) {
+	t.Helper()
+	h, project := workflow(t)
+	h.Bindings[project.PkgPaths[0]].(ixgo2.SourcePackage)["native.go"] = `package pipeline
+func (*Workflow) XgoAttach(any) {}
+func (*Workflow) XgoNative() any { return nil }
+func (*Step) XgoAttach(any) {}
+`
+	return h.WithLifecycle(xgo.ClassLifecycle{Factory: "Build"}), project
+}
+
 func TestDiscoverClasses(t *testing.T) {
 	h, project := workflow(t)
 	src, err := h.Frontend.AST(map[string][]byte{
@@ -55,7 +66,11 @@ func TestDiscoverClasses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h = h.WithClasses(func(c *xgo.Classes) (string, error) {
+	h.OnSource = func(src *xgofront.Source, _ *types.Info) error {
+		c, err := xgo.DiscoverClasses(src, src.Project)
+		if err != nil {
+			return err
+		}
 		if c.Root.Name != "Workflow" || len(c.Instances) != 2 {
 			t.Fatalf("project: %+v", c)
 		}
@@ -85,14 +100,20 @@ func TestDiscoverClasses(t *testing.T) {
 		if !slices.Equal(guarded, []string{"Double"}) {
 			t.Fatalf("guarded %v", guarded)
 		}
-		return `func init() {
+		file, err := parser.ParseFile(src.Fset, "extra.go", `package main
+func init() {
     w:=new(Workflow)
     w.Main()
     if w.Double==nil || w.Plain==nil || w.Double.Workflow!=w || w.Plain.Workflow!=w {
         panic("wrong singleton")
     }
-}`, nil
-	})
+}`, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		src.File.Decls = append(src.File.Decls, file.Decls...)
+		return nil
+	}
 	program, err := h.CompileAST(src)
 	if err != nil {
 		t.Fatal(err)
@@ -205,9 +226,9 @@ func main(){ new(Root).Main() }
 }
 
 func TestClassHost(t *testing.T) {
-	base, project := workflow(t)
+	h, project := linkedWorkflow(t)
 	lookups := 0
-	base.Frontend.LookupClass = func(ext string) (*modfile.Project, bool) {
+	h.Frontend.LookupClass = func(ext string) (*modfile.Project, bool) {
 		if ext == ".flow" {
 			lookups++
 		}
@@ -215,18 +236,24 @@ func TestClassHost(t *testing.T) {
 	}
 	var sizes []int
 	rejected := errors.New("reject this revision")
-	h := base.WithClasses(func(c *xgo.Classes) (string, error) {
-		sizes = append(sizes, len(c.Instances))
-		if len(sizes) == 2 {
-			return "", rejected
+	revisions := 0
+	h.OnSource = func(src *xgofront.Source, info *types.Info) error {
+		if src.Project != nil {
+			revisions++
+			if revisions == 2 {
+				return rejected
+			}
 		}
-		return "", nil
-	})
-	check := checkMain(t)
+		return nil
+	}
+	check := func(p *ixgo2.Program, err error) {
+		checkMain(t)(p, err)
+		sizes = append(sizes, len(p.Classes().Works))
+	}
 	files := map[string][]byte{"main.flow": []byte("var total int"), "First.job": []byte("total++")}
 	check(h.Compile(files))
 	if p, err := h.Compile(files); p != nil || !errors.Is(err, rejected) {
-		t.Fatalf("failed declaration: %v, %v", p, err)
+		t.Fatalf("failed revision: %v, %v", p, err)
 	}
 	files["Second.job"] = []byte("total++")
 	check(h.Compile(files))
@@ -235,25 +262,20 @@ func TestClassHost(t *testing.T) {
 		"main.flow": {Data: files["main.flow"]},
 		"Other.job": {Data: files["First.job"]},
 	}))
-	src, err := base.Frontend.AST(files)
+	src, err := h.Frontend.AST(files)
 	if err != nil || src.Project != project {
 		t.Fatalf("project identity lost: %v", err)
 	}
 	check(h.CompileAST(src))
-	if !slices.Equal(sizes, []int{1, 1, 2, 1, 2}) || lookups != len(sizes) {
+	if !slices.Equal(sizes, []int{1, 2, 1, 2}) || lookups != 5 || revisions != 5 {
 		t.Fatalf("class lookups=%d, instance counts=%v", lookups, sizes)
 	}
 	plain := map[string][]byte{"main.xgo": []byte("n:=1;_ = n")}
-	if _, err := h.Compile(plain); err == nil || len(sizes) != 5 {
+	if _, _, err := h.CompileProject(plain); err == nil || revisions != 5 {
 		t.Fatalf("class preparation on plain script: %v", err)
 	}
-	for _, host := range []xgo.Host{base, h.WithClasses(nil)} {
-		if _, err := host.Compile(plain); err != nil {
-			t.Fatal(err)
-		}
-	}
 	// The same host can serve concurrent edits. The cache protects both
-	// project lookup and declarations, including the counters above.
+	// project lookup and source hooks, including the counters above.
 	for range 3 {
 		t.Run("shared-cache", func(t *testing.T) {
 			t.Parallel()
@@ -264,12 +286,10 @@ func TestClassHost(t *testing.T) {
 	}
 }
 
-func TestOnSourceBeforeDeclarations(t *testing.T) {
-	h, _ := workflow(t)
-	h = h.WithClasses(func(*xgo.Classes) (string, error) {
-		t.Fatal("host declarations must not run after source error")
-		return "", nil
-	})
+func TestOnSourceBeforeLinking(t *testing.T) {
+	base, _ := workflow(t)
+	// This invalid lifecycle would fail if linking continued after OnSource.
+	h := base.WithLifecycle(xgo.ClassLifecycle{})
 	stop := errors.New("instrumentation failed")
 	count := 0
 	h.OnSource = func(src *xgofront.Source, info *types.Info) error {
@@ -294,13 +314,13 @@ func TestOnSourceBeforeDeclarations(t *testing.T) {
 	if _, err := h.CompileAST(src); err != stop || count != 3 {
 		t.Fatal(err, count)
 	}
-	h.OnSource = func(_ *xgofront.Source, info *types.Info) error {
+	base.OnSource = func(_ *xgofront.Source, info *types.Info) error {
 		if info != nil {
 			t.Fatal("type information leaked after disabling class discovery")
 		}
 		return stop
 	}
-	if _, err := h.WithClasses(nil).CompileAST(src); err != stop {
+	if _, err := base.CompileAST(src); err != stop {
 		t.Fatal(err)
 	}
 }
@@ -331,8 +351,5 @@ func TestLifecycleWithPlainScripts(t *testing.T) {
 	check(h.CompileFS(fstest.MapFS{"main.gop": {Data: files["main.xgo"]}}))
 	if plain != 2 || projects != 1 {
 		t.Fatalf("OnSource saw %d scripts and %d projects", plain, projects)
-	}
-	if _, err := h.WithClasses(func(*xgo.Classes) (string, error) { return "", nil }).Compile(files); err == nil {
-		t.Fatal("WithClasses accepted a plain script")
 	}
 }
