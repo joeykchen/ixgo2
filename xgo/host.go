@@ -325,10 +325,10 @@ func (h Host) preparedOptions(src *xgofront.Source, target compiler.Target) (com
 // LoadBytecode links a trusted image with the current host functions.
 // Only explicitly configured targets constrain the image.
 func (h Host) LoadBytecode(image []byte) (*ixgo2.Program, error) {
-	if h.Frontend.Target != (compiler.Target{}) {
-		var err error
-		h.Options.Target, err = h.resolveTarget(compiler.Target{})
-		if err != nil {
+	if h.Options.Target == (compiler.Target{}) {
+		h.Options.Target = h.Frontend.Target
+	} else if h.Frontend.Target != (compiler.Target{}) {
+		if _, err := h.resolveTarget(compiler.Target{}); err != nil {
 			return nil, err
 		}
 	}
