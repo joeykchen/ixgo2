@@ -61,6 +61,8 @@ return use(loaded)
 
 XGo 宿主可用 `source, err := xgo.NewHost(host)`。两种编译入口都继承手写宿主的 `Target`，各自持有可编辑的绑定表、源码包和作用域退出规则。生成的纯播放器只携带源码指纹，需要编译框架项目时请使用生成器输出的源码包。原生变量、回调与跟踪器仍由宿主共享。若在编译副本上添加了补丁或替换了绑定，请用该副本的 `LoadBytecode` 保持配置一致。
 
+`compiler.Options.LoadBytecode` 和 `xgo.Host.LoadBytecode` 会检查显式指定的脚本目标。XGo 的 `Frontend.Target` 和 `Options.Target` 同时设置时必须一致。未指定目标时可跨平台加载，脚本仍使用镜像中的平台常量。
+
 ## 文件、资源和依赖
 
 ### 从文件系统加载

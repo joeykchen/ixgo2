@@ -3,10 +3,12 @@
 package image
 
 import (
+	"errors"
 	"fmt"
 	"go/token"
 	"maps"
 	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
@@ -66,6 +68,15 @@ func (img *Program) resetForLoad() bool {
 func Load(data []byte, opt engine.LoadOptions, bindings engine.Bindings) (*engine.Program, error) {
 	p, _, err := LoadWithImports(data, opt, bindings, nil)
 	return p, err
+}
+
+// CheckTarget checks an explicit script target against the linked image.
+func CheckTarget(p *engine.Program, target string) error {
+	if got := engine.CodeOf(p).Target; target != "" && got != target {
+		// Passing target to fmt would allocate a computed GOOS/GOARCH even on success.
+		return errors.New("ixgo2: script target " + strconv.Quote(got) + ", expected " + strconv.Quote(target))
+	}
+	return nil
 }
 
 // LoadWithImports reports the external requirements and returns the effective

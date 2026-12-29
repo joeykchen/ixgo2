@@ -57,7 +57,8 @@ type Options struct {
 	// AllowUnused accepts unused locals and imports, and omits unreferenced
 	// private package functions without bodies. All referenced symbols must still resolve.
 	AllowUnused bool
-	// Target defaults to the compiler host. Set both fields to cross-compile.
+	// Target selects the compilation platform and constrains bytecode loads.
+	// The zero value compiles for the host and accepts any image target.
 	Target Target
 	// UseModuleVersion checks filesystem packages against their go.mod
 	// language version. Without a go directive the current toolchain applies.
@@ -130,7 +131,21 @@ func (opt Options) loadOptions() engine.LoadOptions {
 // LoadBytecode reuses the host settings from compilation. Runtime-only
 // hosts can use [runtime.LoadOptions.LoadBytecode] directly.
 func (opt Options) LoadBytecode(data []byte, bindings runtime.Bindings) (*runtime.Program, error) {
-	return image.Load(data, opt.loadOptions(), bindings)
+	var target string
+	if opt.Target != (Target{}) {
+		if _, err := opt.Target.Resolve(); err != nil {
+			return nil, err
+		}
+		target = opt.Target.GOOS + "/" + opt.Target.GOARCH
+	}
+	p, err := image.Load(data, opt.loadOptions(), bindings)
+	if err != nil {
+		return nil, err
+	}
+	if err := image.CheckTarget(p, target); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 // WithModule sets the root language version (for example "go1.21") and

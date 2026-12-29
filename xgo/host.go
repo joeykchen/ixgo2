@@ -322,8 +322,16 @@ func (h Host) preparedOptions(src *xgofront.Source, target compiler.Target) (com
 	return opt.WithInitImports(src.InitImports), nil
 }
 
-// LoadBytecode links a trusted program image with the current host functions.
+// LoadBytecode links a trusted image with the current host functions.
+// Only explicitly configured targets constrain the image.
 func (h Host) LoadBytecode(image []byte) (*ixgo2.Program, error) {
+	if h.Options.Target == (compiler.Target{}) {
+		h.Options.Target = h.Frontend.Target
+	} else if h.Frontend.Target != (compiler.Target{}) {
+		if _, err := h.resolveTarget(compiler.Target{}); err != nil {
+			return nil, err
+		}
+	}
 	return h.Options.LoadBytecode(image, h.Bindings)
 }
 
