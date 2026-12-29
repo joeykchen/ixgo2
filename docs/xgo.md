@@ -195,7 +195,7 @@ go test ./examples/classhost
 
 需要在播放器中按工厂启动时，检查 `plan.Factory` 非空，再调用 `runtime.MarshalEntryPoints(program, plan.Factory)`。若还需独立启动主入口或其他事件，也要一并保留。类计划随字节码一并发布，加载后用 `program.Classes()` 或 `instance.Classes()` 读取独立副本。
 
-框架有多种工作类时，可以在入口适配器中按调用顺序整理参数，再调用 `ClassRuntime.Mount`。详见[多工作类示例](../xgo/work_groups_test.go)。只需添加 Go 声明或保护初始化语句时，使用 `WithClasses` 回调和 `Compile`。同一宿主的 `Compile` 复用类型缓存。
+框架有多种工作类时，可以在入口适配器中按调用顺序整理参数，再调用 `ClassRuntime.Mount`。详见[多工作类示例](../xgo/work_groups_test.go)。要直接检查或修改语法树，可在 `Host.OnSource` 中调用 `xgo.DiscoverClasses(src, src.Project)`。示例见 [TestDiscoverClasses](../xgo/classes_test.go)。使用 `WithLifecycle` 时，同一宿主的 `Compile` 复用类型缓存。
 
 从项目根目录读取入口文件时可用 `host.ReadFiles(dir)`。预览工具可调用 `program, match, err := host.CompileSnapshot(files)`。编译成功后，`match(nextFiles)` 用本次解析的文件内容判断能否复用程序，忽略资源和未选中的文件。匹配器沿用同一目标平台、构建标签和类配置。依赖或宿主配置变化时请重新编译。仅需独立快照时仍可使用 `host.SourceMatcher(files)`。
 

@@ -899,7 +899,9 @@ that publishes an entire group. The VM retains entry points, field addresses
 and clone rules in the class plan. See the [field tests](../../xgo/mount_test.go)
 and the [adapter for multiple work types](../../xgo/work_groups_test.go).
 
-Call `Host.WithClasses` to generate custom declarations for `Compile`.
+Use `Host.OnSource` for custom AST changes. For a standalone inspection
+of a class project, call `xgo.DiscoverClasses(src, src.Project)` in the
+hook. See [TestDiscoverClasses](../../xgo/classes_test.go).
 `CompileProject` requires a linked lifecycle. Rebuild host bindings, images
 and publication manifests together when changing the class protocol.
 
