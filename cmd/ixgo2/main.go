@@ -107,5 +107,5 @@ func execute(args []string, in io.Reader, out, diag io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return fsys.WriteOutputs(report, fsys.Output{Path: output, Data: data, Mode: 0600})
+	return fsys.WriteOutputs(report, fsys.Output{Path: output, Data: data})
 }

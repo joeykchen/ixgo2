@@ -52,7 +52,7 @@ func GuardOutputs(root fs.FS, paths ...string) (fs.FS, error) {
 }
 
 // Output describes one file. An empty Path omits an optional output.
-// Mode applies only when creating the file.
+// Mode applies only when creating the file and defaults to 0600.
 type Output struct {
 	Path string
 	Data []byte
@@ -69,55 +69,79 @@ func PlanOutput(path string, linked *ixgo2.Program, host string) (Output, error)
 		return Output{}, err
 	}
 	data, err := json.Marshal(plan)
-	return Output{Path: path, Data: data, Mode: 0600}, err
+	return Output{Path: path, Data: data}, err
+}
+
+// Open existing files without truncating them. Follow dangling links only
+// for creation so rollback removes the target, never the original link.
+func (file Output) open() (*os.File, bool, error) {
+	f, err := os.OpenFile(file.Path, os.O_WRONLY, 0)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return f, false, err
+	}
+	dest, err := missingPath(file.Path)
+	if err != nil {
+		return nil, false, err
+	}
+	f, err = os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, cmp.Or(file.Mode, 0600))
+	return f, true, err
 }
 
 // WriteOutputs checks all destination identities before replacing any content.
 // Use GuardOutputs or CheckOutputs first to protect compilation inputs.
 // The caller must keep paths stable. Writes are not an atomic transaction.
 func WriteOutputs(files ...Output) (err error) {
-	// Reserve missing files so aliases through case folding, normalization
-	// or dangling links have real file IDs. Never remove an existing file.
-	var created []string
+	type pending struct {
+		*os.File
+		data    []byte
+		created bool
+	}
+	var writes []pending
 	defer func() {
+		for _, w := range writes {
+			if e := w.Close(); e != nil {
+				err = errors.Join(err, e)
+			}
+		}
 		if err != nil {
-			for _, path := range created {
-				err = errors.Join(err, os.Remove(path))
+			for _, w := range writes {
+				if w.created {
+					if e := os.Remove(w.Name()); e != nil {
+						err = errors.Join(err, e)
+					}
+				}
 			}
 		}
 	}()
-	paths := make([]string, 0, len(files))
+
+	// Even names that differ by case or normalization now have file IDs.
+	var seen fileSet
 	for _, file := range files {
 		if file.Path == "" {
 			continue
 		}
-		paths = append(paths, file.Path)
-		if _, exists, err := outputStat(file.Path); err != nil {
-			return err
-		} else if exists {
-			continue
-		}
-		dest, err := missingPath(file.Path)
+		f, created, err := file.open()
 		if err != nil {
 			return err
 		}
-		f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, file.Mode)
+		writes = append(writes, pending{f, file.Data, created})
+		info, err := f.Stat()
 		if err != nil {
 			return err
 		}
-		created = append(created, dest)
-		if err := f.Close(); err != nil {
-			return err
+		if seen.contains(info) {
+			return fmt.Errorf("duplicate output %q", file.Path)
 		}
+		seen = append(seen, info)
 	}
-	if _, err := outputFiles(paths...); err != nil {
-		return err
-	}
-	for _, file := range files {
-		if file.Path != "" {
-			if err := os.WriteFile(file.Path, file.Data, file.Mode); err != nil {
+	for _, w := range writes {
+		if !w.created {
+			if err := w.Truncate(0); err != nil {
 				return err
 			}
+		}
+		if _, err := w.Write(w.data); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -134,55 +158,33 @@ func (files fileSet) contains(info fs.FileInfo) bool {
 	return false
 }
 
-func outputStat(path string) (fs.FileInfo, bool, error) {
-	info, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, false, nil
-	}
-	return info, true, err
-}
-
 func outputFiles(paths ...string) (fileSet, error) {
 	// Existing outputs are identified by file, new ones by parent and name.
 	// Keep the original paths: cleaning "link/.." can change its destination.
-	seen := outputIndex{}
+	seen := make(map[string]fileSet)
 	for _, path := range paths {
 		if path == "" {
 			continue
 		}
-		if err := seen.add(path); err != nil {
+		name, info, err := outputIdentity(path)
+		if err != nil {
 			return nil, err
 		}
+		if seen[name].contains(info) {
+			return nil, fmt.Errorf("duplicate output %q", path)
+		}
+		seen[name] = append(seen[name], info)
 	}
-	return seen.existing(), nil
+	return seen[""], nil
 }
-
-type outputIndex map[string]fileSet
-
-func (s outputIndex) add(path string) error {
-	name, info, err := outputIdentity(path)
-	if err != nil {
-		return err
-	}
-	if s[name].contains(info) {
-		return fmt.Errorf("duplicate output %q", path)
-	}
-	s[name] = append(s[name], info)
-	return nil
-}
-
-func (s outputIndex) existing() fileSet { return s[""] }
 
 func outputIdentity(path string) (string, fs.FileInfo, error) {
-	info, exists, err := outputStat(path)
-	if err != nil {
-		return "", info, err
-	}
-	if exists {
-		if info.IsDir() {
-			return "", info, fmt.Errorf("output %q is a directory", path)
+	info, err := os.Stat(path)
+	if !errors.Is(err, fs.ErrNotExist) {
+		if err == nil && info.IsDir() {
+			return "", nil, fmt.Errorf("output %q is a directory", path)
 		}
-		return "", info, nil
+		return "", info, err
 	}
 	target, err := missingPath(path)
 	if err != nil {
@@ -194,7 +196,7 @@ func outputIdentity(path string) (string, fs.FileInfo, error) {
 }
 
 // Follow a dangling link to the path that WriteFile would create.
-// Stat has already rejected link cycles and non-directory parents.
+// Stat or OpenFile has already rejected link cycles and non-directory parents.
 func missingPath(path string) (string, error) {
 	for {
 		dir, _ := filepath.Split(path)
