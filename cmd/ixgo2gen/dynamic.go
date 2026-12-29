@@ -69,26 +69,31 @@ func parseClassHooks(option string) (*classHooks, error) {
 	}, nil
 }
 
+// Only a missing or incompatible launcher permits automatic discovery
+// to continue as a plain host.
+type launcherMismatch string
+
+func (e launcherMismatch) Error() string { return "dynamic: " + string(e) }
+
 // XGo's variadic project entry supplies the public work interface. The
 // class directive in gox.mod supplies its concrete embedded base instead.
 // An empty name denotes the anonymous interface{ Main() } protocol.
-// A nil export means the launcher did not match. Once matched, hook
-// inference errors must reach the host even in automatic discovery.
 func newClassExport(pkg *types.Package, root, base string, hooks *classHooks) (*classExport, error) {
 	name := "XGot_" + root + "_Main"
+	entry := pkg.Path() + "." + name
 	fn, ok := pkg.Scope().Lookup(name).(*types.Func)
 	if !ok {
-		return nil, fmt.Errorf("dynamic: missing %s.%s", pkg.Path(), name)
+		return nil, launcherMismatch("missing " + entry)
 	}
 	sig := fn.Signature()
 	if !sig.Variadic() || sig.Params().Len() != 2 || sig.Results().Len() != 0 || sig.TypeParams().Len() != 0 {
-		return nil, fmt.Errorf("dynamic: expected %s.%s to take a project and variadic work classes", pkg.Path(), name)
+		return nil, launcherMismatch("expected " + entry + " to take a project and variadic work classes")
 	}
 	// The launcher must accept the generated project with its embedded
 	// framework base. A concrete project parameter cannot accept the wrapper.
 	project := entryInterface(sig.Params().At(0).Type(), "Main", "MainEntry")
 	if project == nil {
-		return nil, fmt.Errorf("dynamic: %s.%s needs a project interface compatible with Main() and MainEntry()", pkg.Path(), name)
+		return nil, launcherMismatch(entry + " needs a project interface compatible with Main() and MainEntry()")
 	}
 	work := types.Unalias(sig.Params().At(1).Type()).(*types.Slice).Elem()
 	c := &classExport{path: pkg.Path(), entryFunc: fn.Name(), root: root, base: base, project: project}
@@ -98,14 +103,15 @@ func newClassExport(pkg *types.Package, root, base string, hooks *classHooks) (*
 	} else {
 		typ := types.TypeString(work, types.RelativeTo(pkg))
 		if iface == nil || !validPackageName(typ) || !token.IsExported(typ) {
-			return nil, fmt.Errorf("dynamic: %s.%s needs a local exported work interface compatible with Main() or interface{Main()}", pkg.Path(), name)
+			return nil, launcherMismatch(entry + " needs a local exported work interface compatible with Main() or interface{Main()}")
 		}
 		c.work, c.wrapper = typ, typ
 	}
-	if hooks == nil {
-		return c, c.inferHooks(pkg, iface, work)
+	if hooks != nil {
+		c.hooks = *hooks
+	} else if err := c.inferHooks(pkg, iface, work); err != nil {
+		return nil, err
 	}
-	c.hooks = *hooks
 	return c, nil
 }
 
