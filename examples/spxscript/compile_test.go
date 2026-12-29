@@ -93,6 +93,7 @@ func TestSPXGetters(t *testing.T) {
   if heading == 5 {
    say heading, 1.0
    say heading()
+   say(((heading))() + 2)
   }
   heading := 17
   say heading
@@ -102,7 +103,30 @@ func TestSPXGetters(t *testing.T) {
 		t.Fatal(err)
 	}
 	call(t, bind(t, newInstance(t, p), p.Events()[0].Func))
-	if !reflect.DeepEqual(got, []any{5.0, 5.0, 17, 21.0}) {
+	if !reflect.DeepEqual(got, []any{5.0, 5.0, 7.0, 17, 21.0}) {
+		t.Fatal(got)
+	}
+}
+
+func TestStaticProperties(t *testing.T) {
+	var got any
+	b := x.Bindings{
+		"points": x.HostFunc[func() int](func(f x.CallFrame) { f.SetInt(0, 20) }),
+		"tell":   x.HostFunc[func(any, ...float64)](func(f x.CallFrame) { got = f.Any(0) }),
+	}
+	if _, err := spxscript.Compile("dot.spx", `onClick => {tell 42, 1, 2}`, b); err == nil {
+		t.Error("accepted two durations")
+	}
+	p, err := spxscript.Compile("dot.spx", `var start = points
+onClick => {
+    item := struct{N int}{N: (points)}
+    tell start + item.N + 2
+}`, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call(t, bind(t, newInstance(t, p), p.Events()[0].Func))
+	if got != 42 {
 		t.Fatal(got)
 	}
 }

@@ -15,16 +15,14 @@ func expandProperties(fs *token.FileSet, file *ast.File, bindings ixgo2.Bindings
 	getters := map[string]bool{}
 	speech := map[string]bool{}
 	for name, v := range bindings {
-		if spec, ok := v.(ixgo2.HostSpec); ok && spec.InvokeWithContext != nil {
+		if spec, ok := v.(ixgo2.HostSpec); ok {
 			v = spec.GoFunc
-			switch v.(type) {
-			case func(any, ...float64), func(string, ...float64):
-				speech[name] = true
-			}
 		}
 		switch v.(type) {
 		case func() bool, func() string, func() int, func() float64:
 			getters[name] = true
+		case func(any, ...float64), func(string, ...float64):
+			speech[name] = true
 		}
 	}
 	if len(getters) == 0 && len(speech) == 0 {
@@ -45,11 +43,15 @@ func expandProperties(fs *token.FileSet, file *ast.File, bindings ixgo2.Bindings
 	ast.Inspect(file, func(node ast.Node) bool {
 		switch n := node.(type) {
 		case *ast.CallExpr:
-			// Static adapters take a packed variadic slice, bypassing Procedure.MaxArgs.
-			id, ok := ast.Unparen(n.Fun).(*ast.Ident)
-			if ok && id.Obj == nil && speech[id.Name] && (len(n.Args) > 2 || n.Ellipsis.IsValid()) {
-				err = fmt.Errorf("%s: %s takes a message and at most one duration", fs.Position(n.Pos()), id.Name)
-				return false
+			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && id.Obj == nil {
+				// A getter has no arguments to visit. Leave (getter)() intact.
+				if getters[id.Name] {
+					return false
+				}
+				if speech[id.Name] && (len(n.Args) > 2 || n.Ellipsis.IsValid()) {
+					err = fmt.Errorf("%s: %s takes a message and at most one duration", fs.Position(n.Pos()), id.Name)
+					return false
+				}
 			}
 			list(n.Args)
 		case *ast.ValueSpec:
