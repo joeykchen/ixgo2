@@ -42,9 +42,10 @@ func (e ProjectExtension) As(name string) ProjectExtension {
 }
 
 // ProjectExtensions selects matching source options and player extensions.
-// An empty selection returns two empty lists. Pass opts... directly to a
-// builder or publisher so it can reuse the default host in that case.
-// A nonempty selection applies all class imports and bindings atomically.
+// The two lists are independent snapshots of the selection. They retain
+// the supplied callbacks. Pass opts... directly to a builder or publisher.
+// An empty selection reuses its default host. Otherwise a single option
+// installs all class imports and bindings atomically.
 func ProjectExtensions(filename string, extensions ...ProjectExtension) ([]Option, []ixgo2.ExtensionSpec, error) {
 	if len(extensions) == 0 {
 		return nil, nil, nil

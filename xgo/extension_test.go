@@ -121,8 +121,8 @@ func TestProjectExtensions(t *testing.T) {
 	conflict := b.As("other")
 	conflict.Source.Bindings = a.Source.Bindings
 	opts, _, err = xgo.ProjectExtensions("main.flow", a, conflict)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(opts) != 1 {
+		t.Fatalf("expected one atomic option, got %d, %v", len(opts), err)
 	}
 	next := base
 	if err := opts[0](&next); err == nil {

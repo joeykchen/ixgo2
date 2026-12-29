@@ -84,7 +84,8 @@ pub, err := xgo.Publish(host.NewBuilder(), dir, player.NewHost(extensions...), o
 ```
 
 With no extensions, both lists are empty and the builder reuses its base host.
-Otherwise one option installs the whole batch atomically. A standalone player only needs the extensions' runtime packages,
+Otherwise one option installs the whole batch atomically. A standalone player
+only needs the extensions' runtime packages,
 for example `player.NewHost(ledgerRuntime.ExtensionSpec(), unitsRuntime.ExtensionSpec())`.
 The publisher shares its immutable base bindings. Registration callbacks see a
 private copy. Existing resolvers and factories keep their names when
