@@ -967,6 +967,19 @@ func Title() string { return Find().Text() }
 	if err := cmd(); err != nil {
 		t.Fatal(err)
 	}
+	for _, tc := range []struct {
+		args          []string
+		host, classes string
+	}{
+		{[]string{"-o", "author"}, "author", "author/dynauthor"},
+		{[]string{"-o", host, "-classpkg", "author"}, host, "author"},
+		{[]string{"-o", host, "-classpkg", host}, host, host},
+	} {
+		want := fmt.Sprintf("framework=example.org/app/author, host=example.org/app/%s, classes=example.org/app/%s", tc.host, tc.classes)
+		if err := generatorCommand("host")(tc.args...); err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("host %v: got %v, want %s", tc.args, err, want)
+		}
+	}
 	if err := cmd("-check"); err != nil {
 		t.Fatal(err)
 	}
