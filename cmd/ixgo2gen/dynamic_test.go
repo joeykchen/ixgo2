@@ -168,7 +168,10 @@ func XGot_Plan_Main(p Project, jobs ...Task)
 	if _, err := newClassExport(pkg, "Plan", "Base", nil); err == nil || !strings.Contains(err.Error(), "-classhooks") {
 		t.Fatalf("conflicting prefixes: %v", err)
 	}
-	hooks := allClassHooks("App")
+	hooks, err := parseClassHooks("App")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if c, err := newClassExport(pkg, "Plan", "Base", hooks); err != nil || c.hooks != *hooks {
 		t.Fatalf("explicit hooks lost precedence: %v", err)
 	}

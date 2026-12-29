@@ -30,10 +30,6 @@ type classHooks struct {
 func (h classHooks) Fields() bool { return h.ProjectField || h.WorkField }
 func (h classHooks) Groups() bool { return h.GroupClass || h.SetGroup }
 
-func allClassHooks(prefix string) *classHooks {
-	return &classHooks{Prefix: prefix, Name: true, Clone: true, ProjectField: true, WorkField: true, GroupClass: true, SetGroup: true}
-}
-
 // The mount contract distinguishes a generated method from a promoted one.
 func (h classHooks) mountContract() string {
 	return fmt.Sprintf("func(any,...any) %s name=%t fields=%t/%t clone=%t groups=%t/%t",
@@ -53,27 +49,24 @@ func parseClassHooks(option string) (*classHooks, error) {
 	if !token.IsIdentifier(prefix) || !token.IsExported(prefix) {
 		return nil, fmt.Errorf("-classhooks requires an exported prefix, got %q", prefix)
 	}
-	if !partial {
-		return allClassHooks(prefix), nil
-	}
-	h := &classHooks{Prefix: prefix}
-	choices := map[string][]*bool{
-		"name": {&h.Name}, "clone": {&h.Clone},
-		"fields": {&h.ProjectField, &h.WorkField}, "groups": {&h.GroupClass, &h.SetGroup},
-	}
-	for key := range strings.SplitSeq(list, ",") {
-		enabled := choices[key]
-		if enabled == nil {
-			return nil, fmt.Errorf("-classhooks: expected name, fields, clone or groups, got %q", key)
-		}
-		if *enabled[0] {
-			return nil, fmt.Errorf("-classhooks: duplicate %q", key)
-		}
-		for _, flag := range enabled {
-			*flag = true
+	enabled := map[string]bool{"name": !partial, "clone": !partial, "fields": !partial, "groups": !partial}
+	if partial {
+		for key := range strings.SplitSeq(list, ",") {
+			on, valid := enabled[key]
+			if !valid {
+				return nil, fmt.Errorf("-classhooks: expected name, fields, clone or groups, got %q", key)
+			}
+			if on {
+				return nil, fmt.Errorf("-classhooks: duplicate %q", key)
+			}
+			enabled[key] = true
 		}
 	}
-	return h, nil
+	return &classHooks{
+		Prefix: prefix, Name: enabled["name"], Clone: enabled["clone"],
+		ProjectField: enabled["fields"], WorkField: enabled["fields"],
+		GroupClass: enabled["groups"], SetGroup: enabled["groups"],
+	}, nil
 }
 
 // XGo's variadic project entry supplies the public work interface. The
