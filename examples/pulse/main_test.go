@@ -22,11 +22,10 @@ func TestClassEventsAfterReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := start(p); err != nil {
-		t.Fatal(err)
-	}
-	if err := start(q); err != nil {
-		t.Fatal(err)
+	for _, program := range []*ixgo2.Program{p, q} {
+		if code, err := program.RunMain(); err != nil || code != 0 {
+			t.Fatalf("RunMain: exit %d, %v", code, err)
+		}
 	}
 	pulse := func(list listeners, key, score, total int) {
 		t.Helper()
