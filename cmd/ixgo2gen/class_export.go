@@ -94,8 +94,8 @@ func (m *manifest) discoverClasses(mod *modfile.File, out, dir string, hooks *cl
 	if err != nil {
 		return err
 	}
-	if bridge == pkg.Path() || bridge == host || host == pkg.Path() {
-		return fmt.Errorf("framework, host and -classpkg require separate packages")
+	if bridge == c.path || bridge == host || host == c.path {
+		return fmt.Errorf("import paths must be distinct: framework=%s, host=%s, classes=%s", c.path, host, bridge)
 	}
 	c.dir, c.importPath = dir, bridge
 	c.entryFile, c.pattern = "main"+p.Ext, p.FullExt
