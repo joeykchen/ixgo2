@@ -96,6 +96,16 @@ func TestProjectExtensions(t *testing.T) {
 	if _, err := h.Run(map[string][]byte{"main.flow": []byte("record lib.Double(10)+other.Double(11)")}); err != nil || got != 42 {
 		t.Fatal(got, err)
 	}
+	// A single package can conflict with a previous batch's implicit name.
+	third := pair("example.org/three")
+	third.Source.Bindings = func() ixgo2.Bindings { t.Fatal("created conflicting bindings"); return nil }
+	single, _, err := xgo.ProjectExtensions("main.flow", third)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.With(single...); err == nil || !strings.Contains(err.Error(), "lib") {
+		t.Fatal("accepted a second lib import", err)
+	}
 	mismatch := b.As("other")
 	mismatch.Runtime.PackagePath = "example.org/three"
 	for _, bad := range []xgo.ProjectExtension{a.As("different"), b, b.As("invalid-name"), b.As("_"), mismatch, {Source: b.Source.As("other")}} {

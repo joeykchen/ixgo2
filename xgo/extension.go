@@ -65,7 +65,9 @@ func ProjectExtensions(filename string, extensions ...ProjectExtension) ([]Optio
 			return nil, nil, fmt.Errorf("xgo: duplicate extension %q", path)
 		}
 		paths[path] = true
-		if filename != "" {
+		// Only a batch can collide with itself. Applying the option still
+		// checks imports from the selected project.
+		if filename != "" && len(extensions) > 1 {
 			name := s.Alias
 			if name == "" {
 				name = typecheck.DeclarationName(s.Declarations)
