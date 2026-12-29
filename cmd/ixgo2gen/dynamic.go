@@ -209,12 +209,27 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 	if c.work == "" {
 		native = "interface{Main()}"
 	}
+	// Keep the embedded type and its promoted API available to the launcher.
+	project := pkg.Scope().Lookup(root).Type()
+	method := func(name string) string {
+		for {
+			member, _, _ := types.LookupFieldOrMethod(project, true, nil, name)
+			if name != root && member == nil {
+				return name
+			}
+			name += "_"
+		}
+	}
 	var source bytes.Buffer
 	err := dynamicSource.Execute(&source, struct {
-		Package, Path, Root, Work, Base, Native, Entry, Model, New string
-		Hooks                                                      classHooks
+		Package, Path, Root, Work, Base, Native, Entry string
+		Model, New, Original, NewWork, Group           string
+		Hooks                                          classHooks
 	}{
-		target, strconv.Quote(pkg.Path()), root, name, work, native, c.entryFunc, c.helperName("Model"), c.helperName("New"), c.hooks,
+		Package: target, Path: strconv.Quote(pkg.Path()), Root: root, Work: name,
+		Base: work, Native: native, Entry: c.entryFunc, Hooks: c.hooks,
+		Model: c.helperName("Model"), New: c.helperName("New"),
+		Original: method("Original"), NewWork: method("NewWork"), Group: method("Group"),
 	})
 	if err != nil {
 		return nil, err
@@ -292,8 +307,8 @@ import (
 // {{.Root}} owns the original work classes in declaration order.
 type {{.Root}} struct {
     framework.{{.Root}}
-    {{.Work}}s map[string]*{{.Work}}
-    Data dynamic.Instance
+    originals map[string]*{{.Work}}
+    data dynamic.Instance
     order []{{.Native}}
 {{if .Hooks.Groups}}    groups dynamic.Groups[{{.Work}}]
 {{end -}}
@@ -303,62 +318,67 @@ type {{.Root}} struct {
 type {{.Work}} struct {
     framework.{{.Base}}
     {{.Root}} *{{.Root}}
-    Class string
-    Data dynamic.Instance
+    class string
+    data dynamic.Instance
 }
 
 // {{.New}} creates the original work classes in declaration order.
 func {{.New}}(names ...string) *{{.Root}} {
-    p:=&{{.Root}}{ {{.Work}}s:make(map[string]*{{.Work}},len(names)), order:make([]{{.Native}},len(names))}
+    p:=&{{.Root}}{originals:make(map[string]*{{.Work}},len(names)), order:make([]{{.Native}},len(names))}
     for i,name:=range names {
-        if name=="" || p.{{.Work}}s[name]!=nil {panic("empty or duplicate class: "+name)}
-        w:=&{{.Work}}{ {{.Root}}:p,Class:name}
-        p.{{.Work}}s[name],p.order[i]=w,w
+        if name=="" || p.originals[name]!=nil {panic("empty or duplicate class: "+name)}
+        w:=p.{{.NewWork}}(name)
+        p.originals[name],p.order[i]=w,w
     }
     return p
 }
 
+// {{.Original}} returns the original work class, or nil for an unknown name.
+func (p *{{.Root}}) {{.Original}}(name string) *{{.Work}} {return p.originals[name]}
+
+// {{.NewWork}} creates a native work object for cloning or group membership.
+// It has no script state until attached by the corresponding hook.
+func (p *{{.Root}}) {{.NewWork}}(class string) *{{.Work}} {return &{{.Work}}{ {{.Root}}:p,class:class}}
+
 // Main enters the native framework.
 func (p *{{.Root}}) Main(){framework.{{.Entry}}(p,p.order...)}
-func (p *{{.Root}}) MainEntry(){dynamic.Run(p.Data)}
-func (w *{{.Work}}) Main(){dynamic.Run(w.Data)}
-{{if .Hooks.Name}}func (w *{{.Work}}) {{.Hooks.Prefix}}ClassName() string {return w.Class}
+func (p *{{.Root}}) MainEntry(){dynamic.Run(p.data)}
+func (w *{{.Work}}) Main(){dynamic.Run(w.data)}
+{{if .Hooks.Name}}func (w *{{.Work}}) {{.Hooks.Prefix}}ClassName() string {return w.class}
 {{end}}{{if .Hooks.Clone}}func (w *{{.Work}}) {{.Hooks.Prefix}}CloneMain(source {{.Native}}) {
-    w.Data=nil
-    if parent:=source.(*{{.Work}}).Data; parent!=nil && parent.Fork(w) { w.Main() }
+    w.data=nil
+    if parent:=source.(*{{.Work}}).data; parent!=nil && parent.Fork(w) { w.Main() }
 }
 
 {{end}}{{if .Hooks.Fields}}func (p *{{.Root}}) {{.Hooks.Prefix}}FieldPtr(name string)any{
-    if w:=p.{{.Work}}s[name];w!=nil{return w}
-    return dynamic.FieldPtr(p.Data,name)
+    if w:=p.originals[name];w!=nil{return w}
+    return dynamic.FieldPtr(p.data,name)
 }
-func (w *{{.Work}}) {{.Hooks.Prefix}}FieldPtr(name string)any{return dynamic.FieldPtr(w.Data,name)}
+func (w *{{.Work}}) {{.Hooks.Prefix}}FieldPtr(name string)any{return dynamic.FieldPtr(w.data,name)}
 
-{{end}}{{if .Hooks.Groups}}func (p *{{.Root}}) DeclareGroup(name,class string,publish func([]*{{.Work}})){
-    p.groups.Declare(p.{{.Work}}s,name,class,publish)
-}
-func (p *{{.Root}}) Group(name string)[]*{{.Work}} {return p.groups.Items(name)}
+{{end}}{{if .Hooks.Groups}}func (p *{{.Root}}) {{.Group}}(name string)[]*{{.Work}} {return p.groups.Items(name)}
 func (p *{{.Root}}) {{.Hooks.Prefix}}GroupClass(name string)string{return p.groups.Class(name)}
 func (p *{{.Root}}) {{.Hooks.Prefix}}SetGroup(name string,values []{{.Native}}){
     dynamic.Replace(&p.groups,name,values,func(w *{{.Work}},class string) bool {
-        return w.{{.Root}}==p && w.Class==class && w!=p.{{.Work}}s[class]
-    },func(w *{{.Work}}){w.Data=nil})
+        return w.{{.Root}}==p && w.class==class && w!=p.originals[class]
+    },func(w *{{.Work}}){w.data=nil})
 }
 
 {{end}}// {{.Model}} connects the native project and its work classes to the script.
 func {{.Model}}() dynamic.ClassModel {
     return dynamic.ClassModel{
         New: func(names ...string)any{return {{.New}}(names...)},
-        Lookup: func(owner any,name string)any{return owner.(*{{.Root}}).{{.Work}}s[name]},
+        Lookup: func(owner any,name string)any{return owner.(*{{.Root}}).{{.Original}}(name)},
         Register: func(owner any, inst dynamic.Instance) {
             switch obj:=owner.(type) {
-            case *{{.Root}}: obj.Data=inst
-            case *{{.Work}}: obj.Data=inst
+            case *{{.Root}}: obj.data=inst
+            case *{{.Work}}: obj.data=inst
             default: panic("dynamic: invalid native class")
             }
         },
         {{if .Hooks.Groups}}Group:func(owner any,field,class string,publish func(int,func(int)any)){
-            owner.(*{{.Root}}).DeclareGroup(field,class,dynamic.Publisher[{{.Work}}](publish))
+            p:=owner.(*{{.Root}})
+            p.groups.Declare(p.originals,field,class,dynamic.Publisher[{{.Work}}](publish))
         },{{end}}
     }
 }
@@ -366,12 +386,12 @@ func {{.Model}}() dynamic.ClassModel {
 // IXGoScriptObject returns the attached script project for callback arguments.
 func (p *{{.Root}}) IXGoScriptObject() any {
 	if p==nil{return nil}
-	return dynamic.Self(p.Data)
+	return dynamic.Self(p.data)
 }
 
 // IXGoScriptObject returns the attached script object for callback arguments.
 func (w *{{.Work}}) IXGoScriptObject() any {
 	if w==nil{return nil}
-	return dynamic.Self(w.Data)
+	return dynamic.Self(w.data)
 }
 `))

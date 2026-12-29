@@ -693,9 +693,15 @@ An explicit script main retains its own startup logic. See the
   `ixgo2.BindClasses(model)`. Compilation resolves class methods, live fields and
   group prototypes. The VM checks instance ownership before calling the
   factory, forks from the current parent and publishes complete group slices.
-  Each native object receives one `runtime.ClassInstance` through `Register`.
-  Its typed `Data` field is nil before mounting. For a custom lifecycle, use
-  `dynamic.NewInstance` or implement the same interface and call `Register`.
+  Use `p.Original("Batch")` to look up a typed original. An unknown name
+  returns nil. `p.NewWork(name)` creates a native object in the same project
+  for a clone or a new group member. Its script state is attached by the
+  clone or group hook. The original index and script storage stay private.
+  If the project already provides `Original`, `NewWork` or `Group`, the
+  generator appends underscores to the helper to preserve the native API.
+
+  For a custom lifecycle, use `classes.Model().Register(obj, instance)` with
+  `dynamic.NewInstance` or another implementation of `runtime.ClassInstance`.
   Entry, clone and field access always use the attached instance.
   Its `FieldPtr` uses the shared class layout and returns the same live
   pointer on repeated calls. Address methods run once at attachment time.
@@ -722,7 +728,7 @@ An explicit script main retains its own startup logic. See the
   | `name` | `XGoClassName` on work classes |
   | `fields` | `XGoFieldPtr` on both project and work classes |
   | `clone` | `XGoCloneMain` on work classes |
-  | `groups` | `XGoGroupClass`, `XGoSetGroup`, `DeclareGroup` and `Group` on the project |
+  | `groups` | `XGoGroupClass`, `XGoSetGroup` and `Group` on the project |
 
   Omitting `groups` leaves a native method named `Group` available.
   Omitting `fields` retains copy methods needed by clones without exposing

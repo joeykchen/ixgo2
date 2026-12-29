@@ -167,6 +167,8 @@ go run ./examples/classhost
 go test ./examples/classhost
 ```
 
+用 `p.Original("Batch")` 取得原始任务，名称不存在时返回 `nil`。`p.NewWork(name)` 创建属于当前项目的原生对象。克隆时调用 `child.JobCloneMain(parent)` 继承父对象的当前状态。新成员通过 `p.JobSetGroup` 加入分组后得到独立的初始状态。原件索引和脚本实例由生成的类型管理。
+
 生成器从项目和工作接口推断前缀与能力，只认签名完全匹配、基类还没有提供的方法。比如 [任务队列](../examples/classhost/) 的入口要求 `JobClassName`、`JobCloneMain` 和两个分组方法，生成时就省去了字段访问器。入口未要求任何钩子时，默认生成全套 `XGo` 方法，供可选接口断言使用。
 
 前缀有冲突或还需要可选方法时，用 `-classhooks` 显式指定完整集合。`-classhooks APP` 开启全部能力，`-classhooks=:fields,groups` 使用默认前缀，`-classhooks=Job:name,clone,groups` 同时改名。只需要入口和对象身份时使用 `-classhooks=-`。
@@ -188,7 +190,7 @@ go test ./examples/classhost
 
 用 `WithLifecycle` 配置的宿主（含生成的类宿主）可以调用 `program, plan, err := host.CompileProject(files)`。成功后，`plan.Works` 按构造函数接收的顺序排列。`plan.Root.Fields` 和各工作类的 `Fields` 列出需要取址或复制的字段。只启用克隆时，具名值可以只有复制方法，`FieldPtr` 对它返回 `nil`。运行时将一份 `runtime.ClassInstance` 挂到每个原生对象上。同一程序的实例共享类名、字段索引和复制规则。计划可独立保存，不持有语法树或宿主回调。普通脚本继续使用 `Compile`。
 
-请让编译端和播放器使用相同的前缀和能力集合。使用发布清单和 `Publisher.Load` 可以校验入口适配器版本。直接用 `LoadBytecode` 不校验清单。
+请让编译端和播放器使用相同的前缀和能力集合。使用发布清单和 `runtime.Host.Load` 可以校验入口适配器版本。直接用 `LoadBytecode` 不校验清单。
 
 在宿主模块里运行 `go generate`，让生成器和脚本编译器使用相同的 Go 工具链和 `golang.org/x/tools` 版本。出现 `unstable iexport format version` 时，检查 `go list -m golang.org/x/tools` 的结果，再在宿主模块内重新生成绑定和 `api.zip`。只加载字节码的播放器不读取这个类型归档。
 

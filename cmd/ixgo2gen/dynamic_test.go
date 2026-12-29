@@ -43,7 +43,7 @@ func XGot_Project_Main(p interface{MainEntry()}, steps ...interface{Main()})
 		}
 		wantSource(t, code, "func Model() dynamic.ClassModel", "Lookup:", "Register:")
 		rejectSource(t, code, "func Register(", "func Lookup(", "func BindGroup(", "InstallClasses", "ixgo2/runtime", "p.Entry", ".Bind", ".Lookup", "Data any")
-		wantSource(t, code, "dynamic.Run(p.Data)", "dynamic.Run(w.Data)", "func (p *Project) IXGoScriptObject() any", "func (w *WorkItem) IXGoScriptObject() any")
+		wantSource(t, code, "dynamic.Run(p.data)", "dynamic.Run(w.data)", "func (p *Project) IXGoScriptObject() any", "func (w *WorkItem) IXGoScriptObject() any")
 		if !strings.Contains(code, "type WorkItem struct") || !strings.Contains(code, "framework.XGot_Project_Main(p, p.order...)") {
 			t.Fatalf("anonymous wrapper collides with the framework base: %s", code)
 		}
@@ -96,7 +96,7 @@ func XGot_Queue_Main(p interface{ MainEntry() }, letters ...Message)
 				"name":   {"OpsClassName"},
 				"fields": {"OpsFieldPtr", "dynamic.FieldPtr"},
 				"clone":  {"OpsCloneMain", "parent.Fork"},
-				"groups": {"OpsGroupClass", "OpsSetGroup", "Group:", "DeclareGroup", "dynamic.Groups"},
+				"groups": {"OpsGroupClass", "OpsSetGroup", "Group:", "groups.Declare", "dynamic.Groups"},
 			} {
 				for _, method := range methods {
 					if strings.Contains(string(src), method) != slices.Contains(keys, key) {
@@ -198,6 +198,38 @@ func XGot_Plan_Main(p any, jobs ...%s)
 	}
 }
 
+func TestNativeStorageNames(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"Data", "Class"}, {"Class", "Data"}, {"Jobs", "Base"},
+		{"Original", "Base"}, {"NewWork", "Base"}, {"Group", "Base"},
+	} {
+		root, base := pair[0], pair[1]
+		pkg := checkPackage(t, "example.org/jobs", fmt.Sprintf(`package jobs
+type %[1]s struct{}
+type %[2]s struct{}
+type Job interface{ Main() }
+func XGot_%[1]s_Main(p interface{ MainEntry() }, jobs ...Job)
+`, root, base), nil)
+		if _, err := generateDynamic(pkg, "classes", root, base, ""); err != nil {
+			t.Errorf("%s/%s: %v", root, base, err)
+		}
+	}
+	pkg := checkPackage(t, "example.org/jobs", `package jobs
+type Plan struct{}
+type Base struct{}
+type Job interface{ Main() }
+func (*Plan) Original() int
+func (*Plan) NewWork() int
+func (*Plan) Group() int
+func XGot_Plan_Main(p interface{ Original() int; NewWork() int; Group() int }, jobs ...Job)
+`, nil)
+	src, err := generateDynamic(pkg, "classes", "Plan", "Base", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(src), "Original_(", "NewWork_(", "Group_(")
+}
+
 func TestClassHookContractOrder(t *testing.T) {
 	contract := func(option string) string {
 		t.Helper()
@@ -235,8 +267,7 @@ func XGot_Plan_Main(p interface{ MainEntry(); %s }, tasks ...Task)
 		{"missing project method", "Start()", "", "", "Start"},
 		{"missing work method", "", "Execute()", "", "Execute"},
 		{"wrong signature", "", "Assign(string)", "", "Assign"},
-		{"shadowed project method", "Data() int", "", "", "Data"},
-		{"shadowed work method", "", "Class() string", "", "Class"},
+		{"promoted storage names", "Data() int", "Class() string", "", ""},
 		{"missing disabled hook", "", "XGoClassName() string", "-", "XGoClassName"},
 		{"variadic group", "JobSetGroup(string, ...Task)", "", "", "JobSetGroup"},
 		{"wrong group type", "XGoSetGroup(string, []any)", "", "", "XGoSetGroup"},
@@ -262,7 +293,6 @@ type Job interface{ Main() }
 type BadJob interface{ Main(int) }
 type BadPlan interface{ MainEntry() error }
 type Task struct{}
-type Data struct{}
 type XGoCloneMain struct{}
 type XGoFieldPtr struct{}
 type IXGoScriptObject struct{}
@@ -277,7 +307,6 @@ type Param[T any] struct{}
 		{"Task", "p any, jobs ...BadJob"},
 		{"Task", "p BadPlan, jobs ...Job"},
 		{"Task", "p interface{Main(int)}, jobs ...Job"},
-		{"Data", "p any, jobs ...Job"},
 		{"XGoCloneMain", "p any, jobs ...Job"},
 		{"XGoFieldPtr", "p any, jobs ...Job"},
 		{"IXGoScriptObject", "p any, jobs ...Job"},

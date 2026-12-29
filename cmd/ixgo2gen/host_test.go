@@ -507,6 +507,11 @@ func NewCounter() Counter {return Counter{[]int{0}}}
 func (c *Counter) CopyFrom(source *Counter) {c.data=append([]int(nil), source.data...)}
 func (c Counter) Next() int { c.data[0]++; return c.data[0] }
 `,
+		"dynjobs/fields.go": `package dynjobs
+func HasField(p *Plan, task *Task, name string) bool {
+    return p.data.FieldPtr(name)!=nil || task.data.FieldPtr(name)!=nil
+}
+`,
 		"host_test.go": `package host
 import (
     "testing"
@@ -533,13 +538,13 @@ func TestCopy(t *testing.T) {
     for _, prog:=range []*ixgo2.Program{code,reloaded} {
         p,err:=hostrt.Instantiate(ixgo2.Execution{Code:prog})
         if err!=nil {t.Fatal(err)}
-        parent:=p.Tasks["Batch"]
+        parent:=p.Original("Batch")
         parent.Main()
-        if parent.Data.FieldPtr("c")!=nil || p.Data.FieldPtr("c")!=nil {
+        if dynjobs.HasField(p,parent,"c") {
             t.Fatal("copy-only class retained a live field")
         }
         for range 2 {
-            child:=&dynjobs.Task{Plan:p,Class:"Batch"}
+            child:=p.NewWork("Batch")
             child.OpsCloneMain(parent)
             if parent.Total!=1 || child.Total!=2 { t.Fatal(parent.Total,child.Total) }
         }
@@ -598,9 +603,9 @@ type plannerCase struct {
 func testPlanner(t *testing.T, tc plannerCase) {
 	t.Helper()
 	files := map[string]string{}
-	decl, work, collection := "", "interface{ Main() }", "Works"
+	decl, work := "", "interface{ Main() }"
 	if tc.methods != "" {
-		decl, work, collection = "type Task interface { "+tc.methods+" }", "Task", "Tasks"
+		decl, work = "type Task interface { "+tc.methods+" }", "Task"
 	}
 	embed := "-embed "
 	if tc.nonEmbedded {
@@ -629,14 +634,14 @@ func testPlanner(t *testing.T, tc plannerCase) {
 			projectMethods = "; OpsGroupClass(string) string; OpsSetGroup(string, []Task)"
 			after = `
     if len(plan.Groups)!=1 || len(plan.Works[0].Fields)!=0 || plan.Works[0].CanClone || p.OpsGroupClass("Queue")!="Batch" { t.Fatal(plan) }
-    item:=&dynplanner.Task{Plan:p, Class:"Batch"}
+    item:=p.NewWork("Batch")
     p.OpsSetGroup("Queue", []planner.Task{item})
     item.Main()
     if item.Units!=10 || p.Group("Queue")[0]!=item {t.Fatal("groups-only host did not attach the new task")}`
 		case "name,clone":
 			after = `
     if len(plan.Groups)!=0 || len(plan.Works[0].Fields)!=0 || !plan.Works[0].CanClone { t.Fatal(plan) }
-    child:=&dynplanner.Task{Plan:p, Class:batch.OpsClassName()}
+    child:=p.NewWork(batch.OpsClassName())
     child.OpsCloneMain(batch)
     if child.Units!=11 || batch.Units!=10 { t.Fatal("clone lost its parent state") }`
 		}
@@ -733,7 +738,7 @@ func TestValueReload(t *testing.T) {
     if *total != 0 || *n != 0 || *result != nil { t.Fatal("factory ran callbacks") }`
 		after = `
     if *total != 6 || *n != 10 || *result != 6 { t.Fatal("stale live fields", *total, *n, *result) }
-    child := &dynplanner.Task{Plan:p, Class:batch.XGoClassName()}
+    child := p.NewWork(batch.XGoClassName())
     var clone planner.Clone = child
     clone.XGoCloneMain(batch)
     if !planner.Check(planner.NewCell(6)) || planner.Check(planner.NewCell(7)) { t.Fatal("native cell lost its script type") }
@@ -743,10 +748,12 @@ func TestValueReload(t *testing.T) {
     if *n != 10 || child.Units != 11 || *child.XGoFieldPtr("n").(*int) != 11 {
         t.Fatal("clone did not preserve independent script state")
     }
-    item := &dynplanner.Task{Plan:p, Class:batch.XGoClassName(), Data:batch.Data}
+    // Simulate a native framework copying the entire original.
+    copied := *batch
+    item := &copied
     groups.XGoSetGroup("Queue", []planner.Task{item})
     item.Main()
-    if group := p.Group("Queue"); len(group) != 1 || group[0] != item || item.Units != 10 || item.Data == batch.Data {
+    if group := p.Group("Queue"); len(group) != 1 || group[0] != item || item.Units != 10 || item.IXGoScriptObject() == batch.IXGoScriptObject() {
         t.Fatal("group did not receive a fresh script instance")
     }
     groups.XGoSetGroup("Queue",nil)
@@ -825,7 +832,8 @@ func TestProject(t *testing.T) {
     p, err = ` + factory + `(exec,func(*ixgo2.Instance){initialized++})
     if err != nil || initialized != 1 { t.Fatal(err, initialized) }
     if len(plan.Works) != 1 || plan.Works[0].Name != "Batch" || plan.Works[0].MethodOnly { t.Fatal(plan) }
-    batch := p.` + collection + `[plan.Works[0].Name]
+    batch := p.Original(plan.Works[0].Name)
+    if batch == nil || p.Original("unknown") != nil {t.Fatal("invalid originals")}
     if planner.Starts != 0 { t.Fatal("factory launched the project") }
 ` + before + `
     p.Main()

@@ -16,6 +16,11 @@ from an embedded file system with `host.NewBuilder().Open(queue)`.
 a linked bytecode image and a release directory written with `xgo.Write`.
 The generated player checks the image before starting any code.
 
+`p.Original("Batch")` returns the original task. Use `p.NewWork(name)` to
+allocate a task belonging to this project. `JobCloneMain` attaches a copy
+of the parent's current script state. `JobSetGroup` attaches fresh state.
+The application never has to construct a native wrapper by hand.
+
 ## Adapting another framework
 
 1. Define the native types and launcher in an ordinary Go package.

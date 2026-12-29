@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/joeykchen/ixgo2/examples/classhost/internal/classes"
 	"github.com/joeykchen/ixgo2/examples/classhost/internal/host"
 	player "github.com/joeykchen/ixgo2/examples/classhost/internal/host/runtime"
 	"github.com/joeykchen/ixgo2/examples/classhost/jobs"
@@ -26,12 +25,12 @@ func run(app ixgo2.Execution) ([3]int, error) {
 	p.Main()
 
 	// A clone inherits the running task's counter.
-	parent := p.Tasks["Batch"]
-	child := &classes.Task{Plan: p, Class: parent.JobClassName()}
+	parent := p.Original("Batch")
+	child := p.NewWork(parent.JobClassName())
 	child.JobCloneMain(parent)
 
 	// A new queue member starts from the initial template.
-	fresh := &classes.Task{Plan: p, Class: p.JobGroupClass("Queue")}
+	fresh := p.NewWork(p.JobGroupClass("Queue"))
 	p.JobSetGroup("Queue", []jobs.Task{fresh})
 	fresh.Main()
 	return [3]int{parent.Total, child.Total, fresh.Total}, nil
