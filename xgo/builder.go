@@ -12,7 +12,8 @@ import (
 
 // Builder compiles entry files for a framework. NewHost supplies a private
 // default host, created on first use and shared across builds. Options run
-// on an isolated copy before file discovery. Check may reject a source set.
+// on an isolated copy before file discovery. Check validates the supplied
+// files even when an editor can reuse a previous build.
 // Wrap adapts the result without running the program. Only Open, Compile
 // and editor builds need it. ReadFiles, Publish and Write leave it unused.
 //
@@ -102,7 +103,8 @@ func (b *Builder[T]) NewEditor(opts ...Option) *Editor[T] {
 	return &Editor[T]{builder: b, opts: slices.Clone(opts)}
 }
 
-// Matches reports whether the last successful build selected the same sources.
+// Matches reports whether files select the same sources as the last successful
+// build. It does not run Builder.Check.
 func (e *Editor[T]) Matches(files map[string][]byte) bool {
 	return e.matches != nil && e.matches(files)
 }
@@ -110,10 +112,14 @@ func (e *Editor[T]) Matches(files map[string][]byte) bool {
 // Compile reuses the wrapped program across asset-only edits. Even a failed
 // edit evicts the old program. No instance state is cached by the editor.
 func (e *Editor[T]) Compile(files map[string][]byte) (T, error) {
+	var zero T
 	if e.Matches(files) {
+		if err := e.builder.check(files); err != nil {
+			e.program, e.matches = zero, nil
+			return zero, err
+		}
 		return e.program, nil
 	}
-	var zero T
 	e.program, e.matches = zero, nil
 	if e.builder == nil {
 		return zero, errors.New("xgo: editor requires Builder.NewEditor")
@@ -148,11 +154,16 @@ func (b *Builder[T]) wrap(h Host, files map[string][]byte, e *Editor[T]) (T, err
 	return p, nil
 }
 
-func (b *Builder[T]) compile(h Host, files map[string][]byte, track bool) (*ixgo2.Program, func(map[string][]byte) bool, error) {
+func (b *Builder[T]) check(files map[string][]byte) error {
 	if b.Check != nil {
-		if err := b.Check(files); err != nil {
-			return nil, nil, err
-		}
+		return b.Check(files)
+	}
+	return nil
+}
+
+func (b *Builder[T]) compile(h Host, files map[string][]byte, track bool) (*ixgo2.Program, func(map[string][]byte) bool, error) {
+	if err := b.check(files); err != nil {
+		return nil, nil, err
 	}
 	if track {
 		h.Frontend.TrackSources = true

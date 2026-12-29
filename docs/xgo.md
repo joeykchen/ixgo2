@@ -83,7 +83,9 @@ if err != nil { return 2, err }
 return app.RunSession()
 ```
 
-`builder.Compile(files, opts...)` 直接编译内存文件。`builder.Open(dir, opts...)` 从 `fs.FS` 读取入口包。每个编辑会话固定一组选项，串行调用 `editor.Compile`。只改资源会复用上次成功的程序，编译失败会清空缓存。变更框架或依赖后创建新的编辑会话。
+`builder.Compile(files, opts...)` 直接编译内存文件。`builder.Open(dir, opts...)` 从 `fs.FS` 读取入口包。每个编辑会话固定一组选项，串行调用 `editor.Compile`。变更框架或依赖后创建新的编辑会话。
+
+`editor.Matches(files)` 只比较选中的源码。只改资源时，`editor.Compile` 仍会用已配置的 `builder.Check` 校验传入的全部文件，通过后复用上次的程序。校验或编译失败都会清空缓存。
 
 要分离编译器和播放器，可让两端共用一个 `bundle.Spec`。下例中 `host` 是生成的源码包，`player` 是它的 `runtime` 子包，`bundle` 来自 `github.com/joeykchen/ixgo2/runtime/bundle`。目录 `dest` 已创建。
 
