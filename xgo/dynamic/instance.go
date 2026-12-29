@@ -4,6 +4,9 @@ package dynamic
 
 import "github.com/joeykchen/ixgo2/internal/host"
 
+// ClassModel supplies native storage and ownership callbacks for a project.
+type ClassModel = host.ClassModel
+
 // Instance is the live script object attached to native storage.
 type Instance = host.ClassInstance
 

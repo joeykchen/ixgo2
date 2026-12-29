@@ -41,12 +41,13 @@ func XGot_Project_Main(p interface{MainEntry()}, steps ...interface{Main()})
 			wantSource(t, code, "EXClassName()", "EXCloneMain(", "EXFieldPtr(", "EXGroupClass(", "EXSetGroup(")
 			rejectSource(t, code, "XGoClassName(", "XGoCloneMain(", "XGoFieldPtr(", "XGoGroupClass(", "XGoSetGroup(")
 		}
-		rejectSource(t, code, "ClassModel", "InstallClasses", "ixgo2/runtime", "p.Entry", ".Bind", ".Lookup", "Data any")
+		wantSource(t, code, "func Model() dynamic.ClassModel", "Lookup:", "Register:")
+		rejectSource(t, code, "func Register(", "func Lookup(", "func BindGroup(", "InstallClasses", "ixgo2/runtime", "p.Entry", ".Bind", ".Lookup", "Data any")
 		wantSource(t, code, "dynamic.Run(p.Data)", "dynamic.Run(w.Data)", "func (p *Project) IXGoScriptObject() any", "func (w *WorkItem) IXGoScriptObject() any")
 		if !strings.Contains(code, "type WorkItem struct") || !strings.Contains(code, "framework.XGot_Project_Main(p, p.order...)") {
 			t.Fatalf("anonymous wrapper collides with the framework base: %s", code)
 		}
-		for _, hook := range []string{"ClassName(", "CloneMain(", "FieldPtr(", "GroupClass(", "SetGroup(", "BindGroup(", "dynamic.FieldPtr(", "parent.Fork("} {
+		for _, hook := range []string{"ClassName(", "CloneMain(", "FieldPtr(", "GroupClass(", "SetGroup(", "Group:", "dynamic.FieldPtr(", "parent.Fork("} {
 			if strings.Contains(code, hook) != (prefix != "-") {
 				t.Errorf("prefix %q produced unexpected %q hook selection", prefix, hook)
 			}
@@ -95,7 +96,7 @@ func XGot_Queue_Main(p interface{ MainEntry() }, letters ...Message)
 				"name":   {"OpsClassName"},
 				"fields": {"OpsFieldPtr", "dynamic.FieldPtr"},
 				"clone":  {"OpsCloneMain", "parent.Fork"},
-				"groups": {"OpsGroupClass", "OpsSetGroup", "BindGroup", "DeclareGroup", "dynamic.Groups"},
+				"groups": {"OpsGroupClass", "OpsSetGroup", "Group:", "DeclareGroup", "dynamic.Groups"},
 			} {
 				for _, method := range methods {
 					if strings.Contains(string(src), method) != slices.Contains(keys, key) {
@@ -129,22 +130,24 @@ func XGot_Queue_Main(p interface{ MainEntry() }, letters ...Message)
 	}
 }
 
-func TestClassNamesFollowEnabledHooks(t *testing.T) {
-	pkg := checkPackage(t, "example.org/jobs", `package jobs
+func TestClassModelName(t *testing.T) {
+	for _, name := range []string{"BindGroup", "Lookup", "Register", "Model"} {
+		pkg := checkPackage(t, "example.org/jobs", fmt.Sprintf(`package jobs
 type Plan struct{}
 type Task struct{}
-type BindGroup interface{ Main() }
-func XGot_Plan_Main(p any, jobs ...BindGroup)
-`, nil)
-	if _, err := generateDynamic(pkg, "dynjobs", "Plan", "Task", ""); err == nil || !strings.Contains(err.Error(), "BindGroup") {
-		t.Fatalf("expected conflict with the group hook, got %v", err)
+type %s interface{ Main() }
+func XGot_Plan_Main(p any, jobs ...%s)
+`, name, name), nil)
+		src, err := generateDynamic(pkg, "dynjobs", "Plan", "Task", "")
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		model := "Model"
+		if name == model {
+			model += "_"
+		}
+		wantSource(t, string(src), "type "+name+" struct", "func "+model+"() dynamic.ClassModel")
 	}
-	src, err := generateDynamic(pkg, "dynjobs", "Plan", "Task", "-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantSource(t, string(src), "type BindGroup struct")
-	rejectSource(t, string(src), "func BindGroup(")
 }
 
 func TestClassHookContractOrder(t *testing.T) {

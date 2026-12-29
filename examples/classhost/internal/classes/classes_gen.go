@@ -64,15 +64,24 @@ func (p *Plan) JobSetGroup(name string, values []framework.Task) {
 	}, func(w *Task) { w.Data = nil })
 }
 
-// Register attaches the VM instance directly to the native object.
-func Register(owner any, inst Instance) {
-	switch obj := owner.(type) {
-	case *Plan:
-		obj.Data = inst
-	case *Task:
-		obj.Data = inst
-	default:
-		panic("dynamic: invalid native class")
+// Model connects the native project and its work classes to the script.
+func Model() dynamic.ClassModel {
+	return dynamic.ClassModel{
+		New:    func(names ...string) any { return New(names...) },
+		Lookup: func(owner any, name string) any { return owner.(*Plan).Tasks[name] },
+		Register: func(owner any, inst Instance) {
+			switch obj := owner.(type) {
+			case *Plan:
+				obj.Data = inst
+			case *Task:
+				obj.Data = inst
+			default:
+				panic("dynamic: invalid native class")
+			}
+		},
+		Group: func(owner any, field, class string, publish func(int, func(int) any)) {
+			owner.(*Plan).DeclareGroup(field, class, dynamic.Publisher[Task](publish))
+		},
 	}
 }
 
@@ -96,9 +105,4 @@ func (w *Task) IXGoScriptObject() any {
 func Peer(v any) any {
 	w, _ := v.(*Task)
 	return w.IXGoScriptObject()
-}
-
-func Lookup(owner any, name string) any { return owner.(*Plan).Tasks[name] }
-func BindGroup(owner any, field, class string, publish func(int, func(int) any)) {
-	owner.(*Plan).DeclareGroup(field, class, dynamic.Publisher[Task](publish))
 }

@@ -183,7 +183,7 @@ go test ./examples/classhost
 
 ### 挂载计划与发布
 
-运行 `ixgo2gen host -classpkg classes` 可从框架接口推导类计划。手写宿主通过 `host.WithLifecycle(xgo.ClassLifecycle{Factory: "Build"})` 指定工厂，用 [`runtime.ClassModel`](../internal/engine/class_runtime.go) 创建、查找和注册原生对象。脚本基类提供 `XgoAttach`，项目基类还需提供 `XgoNative`。参见[启动、字段复制和分组示例](../xgo/mount_test.go)。
+运行 `ixgo2gen host -classpkg classes` 可从框架接口推导类计划。手写宿主通过 `host.WithLifecycle(xgo.ClassLifecycle{Factory: "Build"})` 指定工厂，用 [`runtime.ClassModel`](../internal/host/class.go) 创建、查找和注册原生对象。脚本基类提供 `XgoAttach`，项目基类还需提供 `XgoNative`。参见[启动、字段复制和分组示例](../xgo/mount_test.go)。
 
 用 `WithLifecycle` 配置的宿主（含生成的类宿主）可以调用 `program, plan, err := host.CompileProject(files)`。成功后，`plan.Works` 按构造函数接收的顺序排列。`plan.Root.Fields` 和各工作类的 `Fields` 列出需要取址或复制的字段。只启用克隆时，具名值可以只有复制方法，`FieldPtr` 对它返回 `nil`。运行时将一份 `runtime.ClassInstance` 挂到每个原生对象上。同一程序的实例共享类名、字段索引和复制规则。计划可独立保存，不持有语法树或宿主回调。普通脚本继续使用 `Compile`。
 

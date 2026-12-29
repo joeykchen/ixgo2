@@ -129,6 +129,15 @@ func anonymousWrapper(root, base string) string {
 	return "WorkClass"
 }
 
+// Keep the model constructor distinct from generated framework types.
+func (c *classExport) modelName() string {
+	name := "Model"
+	for name == c.root || name == c.wrapper {
+		name += "_"
+	}
+	return name
+}
+
 // generateDynamic emits only the concrete layouts and typed framework
 // hooks. Both native classes embed their framework base first, and a work
 // class carries its owner second, as in a natively compiled XGo project.
@@ -155,10 +164,10 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 	}
 	var source bytes.Buffer
 	err := dynamicSource.Execute(&source, struct {
-		Package, Path, Root, Work, Base, Native, Entry string
-		Hooks                                          classHooks
+		Package, Path, Root, Work, Base, Native, Entry, Model string
+		Hooks                                                 classHooks
 	}{
-		target, strconv.Quote(pkg.Path()), root, name, work, native, c.entryFunc, c.hooks,
+		target, strconv.Quote(pkg.Path()), root, name, work, native, c.entryFunc, c.modelName(), c.hooks,
 	})
 	if err != nil {
 		return nil, err
@@ -187,6 +196,7 @@ func (c *classExport) checkEntry(pkg *types.Package, fset *token.FileSet, f *ast
 	const path = xgoPath + "/dynamic"
 	storage, _, err := typecheck.Declarations(fset, path, `package dynamic
 type Instance interface{}
+type ClassModel struct{}
 type Groups[W any] struct{}`)
 	if err != nil {
 		return err
@@ -291,12 +301,21 @@ func (p *{{.Root}}) {{.Hooks.Prefix}}SetGroup(name string,values []{{.Native}}){
     },func(w *{{.Work}}){w.Data=nil})
 }
 
-{{end}}// Register attaches the VM instance directly to the native object.
-func Register(owner any, inst Instance) {
-    switch obj:=owner.(type) {
-    case *{{.Root}}: obj.Data=inst
-    case *{{.Work}}: obj.Data=inst
-    default: panic("dynamic: invalid native class")
+{{end}}// {{.Model}} connects the native project and its work classes to the script.
+func {{.Model}}() dynamic.ClassModel {
+    return dynamic.ClassModel{
+        New: func(names ...string)any{return New(names...)},
+        Lookup: func(owner any,name string)any{return owner.(*{{.Root}}).{{.Work}}s[name]},
+        Register: func(owner any, inst Instance) {
+            switch obj:=owner.(type) {
+            case *{{.Root}}: obj.Data=inst
+            case *{{.Work}}: obj.Data=inst
+            default: panic("dynamic: invalid native class")
+            }
+        },
+        {{if .Hooks.Groups}}Group:func(owner any,field,class string,publish func(int,func(int)any)){
+            owner.(*{{.Root}}).DeclareGroup(field,class,dynamic.Publisher[{{.Work}}](publish))
+        },{{end}}
     }
 }
 
@@ -317,9 +336,4 @@ func Peer(v any)any {
     w,_:=v.(*{{.Work}})
     return w.IXGoScriptObject()
 }
-
-func Lookup(owner any,name string)any{return owner.(*{{.Root}}).{{.Work}}s[name]}
-{{if .Hooks.Groups}}func BindGroup(owner any,field,class string,publish func(int,func(int)any)){
-    owner.(*{{.Root}}).DeclareGroup(field,class,dynamic.Publisher[{{.Work}}](publish))
-}
-{{end}}`))
+`))

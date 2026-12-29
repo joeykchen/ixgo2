@@ -441,11 +441,7 @@ func (c *classExport) bind(g *generator, pkg *types.Package) error {
 	if err := g.claim(entry); err != nil {
 		return err
 	}
-	group := ""
-	if c.hooks.Groups {
-		group = ",Group:" + target + ".BindGroup"
-	}
-	fmt.Fprintf(&g.calls, "%q:ixgo2.BindClasses(ixgo2.ClassModel{New:XgoNew,Lookup:%s.Lookup,Register:%s.Register%s}),\n", entry, target, target, group)
+	fmt.Fprintf(&g.calls, "%q:ixgo2.BindClasses(%s.%s()),\n", entry, target, c.modelName())
 	if g.contracts != nil {
 		g.contracts[entry] = bindingContract{script: c.hooks.mountContract()}
 	}

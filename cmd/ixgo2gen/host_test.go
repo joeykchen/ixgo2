@@ -969,7 +969,7 @@ func Title() string { return Find().Text() }
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantSource(t, string(b), "package hostgen", "example.org/app/other/dynauthor", "BindGroup", "XgoCloneInstance", "ixgo2.ClassModel")
+	wantSource(t, string(b), "package hostgen", "example.org/app/other/dynauthor", "XgoCloneInstance", "ixgo2.BindClasses(dynauthor.Model())")
 	if err := other("-classpkg", "other/dynauthor", "-require", config, "-check"); err != nil {
 		t.Fatalf("manifest package name must override the directory name: %v", err)
 	}

@@ -33,7 +33,7 @@ type ClassGroup = bytecode.ClassGroup
 
 // ClassModel connects native storage to the VM's class entry. Generated
 // framework bindings supply it once, independently of the number of projects.
-type ClassModel = engine.ClassModel
+type ClassModel = host.ClassModel
 
 // BindClasses binds a framework entry to the VM. Synchronous class methods
 // share the calling script's budget, stack and cancellation.
