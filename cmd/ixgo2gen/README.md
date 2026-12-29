@@ -724,8 +724,10 @@ An explicit script main retains its own startup logic. See the
   `-classhooks` generates the entire selected set, including overrides.
 - If the launcher leaves all hooks optional, the generator emits the
   complete `XGo` set. When mixing required and optional hooks, pass
-  `-classhooks` to specify the complete set you need. Conflicting
-  prefixes require explicit selection. A prefix alone selects all hooks,
+  `-classhooks` to specify the complete set you need. All required hooks
+  that the generator supplies must share one prefix. If prefixes conflict,
+  `host` reports both before writing any files, including when the class
+  package is inferred. A prefix alone selects all hooks,
   `-classhooks=:fields,groups` selects two with the `XGo` prefix, and
   `-classhooks=Job:name,clone,groups` selects three with a custom prefix.
   Use `-classhooks=-` for entry callbacks and object identity alone.

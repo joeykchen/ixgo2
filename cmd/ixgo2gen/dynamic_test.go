@@ -165,7 +165,7 @@ func XGot_Plan_Main(p Project, jobs ...Task)
 		})
 	}
 	pkg := checkPackage(t, "example.org/jobs", fmt.Sprintf(framework, "JobClassName() string", "AppGroupClass(string) string"), nil)
-	if _, err := newClassExport(pkg, "Plan", "Base", nil); err == nil || !strings.Contains(err.Error(), "-classhooks") {
+	if _, err := newClassExport(pkg, "Plan", "Base", nil); err == nil || !strings.Contains(err.Error(), "jobs.XGot_Plan_Main") {
 		t.Fatalf("conflicting prefixes: %v", err)
 	}
 	hooks, err := parseClassHooks("App")

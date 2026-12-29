@@ -158,7 +158,8 @@ func (c *classExport) inferHooks(pkg *types.Package, work *types.Interface, item
 				continue
 			}
 			if h.Prefix != "" && h.Prefix != prefix {
-				return fmt.Errorf("dynamic: conflicting class hook prefixes %q and %q, specify -classhooks", h.Prefix, prefix)
+				return fmt.Errorf("dynamic: %s.%s: conflicting class hook prefixes %q and %q, use one prefix for generated hooks",
+					pkg.Path(), c.entryFunc, h.Prefix, prefix)
 			}
 			h.Prefix, *rule.enable = prefix, true
 		}
