@@ -46,12 +46,12 @@ func NewHost(extensions ...ixgo2.ExtensionSpec) ixgo2.Host {
 	h.Extensions = append([]ixgo2.ExtensionSpec(nil), extensions...)
 	return h
 }
-func resolveProject(v any) *jobs.Plan  { return &v.(*classes.Plan).Plan }
+
 func resolveWork(v any) *jobs.TaskBase { return &v.(*classes.Task).TaskBase }
-func resolvePeer(v jobs.Task) any      { return classes.Peer(v) }
-func XgoNew(names ...string) any       { return classes.New(names...) }
-func XgoMakeWork() any                 { return new(classes.Task) }
-func XgoLaunch(v any)                  { v.(*classes.Plan).Main() }
+
+func XgoNew(names ...string) any { return classes.New(names...) }
+func XgoMakeWork() any           { return new(classes.Task) }
+func XgoLaunch(v any)            { v.(*classes.Plan).Main() }
 
 // XgoNewPlanEntry names the constructor to retain in a published program.
 const XgoNewPlanEntry = "XgoNewPlan"

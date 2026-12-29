@@ -89,18 +89,19 @@ func (g *generator) finishBindings(src *bytes.Buffer) ([]byte, error) {
 	}
 	entries := make(map[string]ast.Expr)
 	keep := g.image.Hosts
-	var used map[string]bool
-	if keep != nil {
-		used = make(map[string]bool)
-	}
-	// Preorder visits the table first. Only selectors in retained entries
-	// count toward keeping their import aliases.
-	for node := range ast.Preorder(file) {
-		if sel, ok := node.(*ast.SelectorExpr); ok && used != nil {
-			if pkg := g.imports[selectorPackage(sel)]; pkg != nil {
-				used[pkg.Path()] = true
+	unused := make(map[*ast.Object]bool)
+	if g.classResolvers {
+		for _, name := range []string{"resolveProject", "resolveWork", "resolvePeer"} {
+			if obj := file.Scope.Lookup(name); obj != nil {
+				unused[obj] = true
 			}
-			continue
+		}
+	}
+	// Preorder selects the table before visiting its retained calls. A
+	// resolver can also be passed by value. Only count actual references.
+	for node := range ast.Preorder(file) {
+		if id, ok := node.(*ast.Ident); ok && unused[id.Obj] && id.Pos() != id.Obj.Pos() {
+			delete(unused, id.Obj)
 		}
 		table, ok := node.(*ast.CompositeLit)
 		if !ok || !ixgo2Selector(table.Type, "Bindings") {
@@ -123,7 +124,23 @@ func (g *generator) finishBindings(src *bytes.Buffer) ([]byte, error) {
 			return false
 		})
 	}
-	if keep != nil {
+	if len(unused) != 0 {
+		file.Decls = slices.DeleteFunc(file.Decls, func(d ast.Decl) bool {
+			fn, ok := d.(*ast.FuncDecl)
+			return ok && unused[fn.Name.Obj]
+		})
+	}
+	trimmed := keep != nil || len(unused) != 0
+	if trimmed {
+		// Only retained bindings and helpers keep their import aliases.
+		used := make(map[string]bool)
+		for node := range ast.Preorder(file) {
+			if sel, ok := node.(*ast.SelectorExpr); ok {
+				if pkg := g.imports[selectorPackage(sel)]; pkg != nil {
+					used[pkg.Path()] = true
+				}
+			}
+		}
 		for _, imp := range file.Imports {
 			path, _ := strconv.Unquote(imp.Path.Value)
 			if !used[path] {
@@ -132,7 +149,7 @@ func (g *generator) finishBindings(src *bytes.Buffer) ([]byte, error) {
 		}
 	}
 	compact := g.cacheBindings && compactBindingTable(file)
-	if keep != nil || compact {
+	if trimmed || compact {
 		src.Reset()
 		if err := format.Node(src, fset, file); err != nil {
 			return nil, err

@@ -408,6 +408,7 @@ func (c *classExport) importAlias(g *generator) string {
 func viewBinding(field string) string { return "XgoView" + field }
 
 func (c *classExport) bind(g *generator, pkg *types.Package) error {
+	g.classResolvers = true
 	target := c.importAlias(g)
 	fw := g.importAlias(pkg)
 	write := func(s string, args ...any) { fmt.Fprintf(&g.wrappers, s+"\n", args...) }

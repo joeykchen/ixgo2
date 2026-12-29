@@ -374,6 +374,47 @@ func GenericLookup[T any](Owner) Caption { return nil }
 	}
 }
 
+func TestClassResolversFollowBindings(t *testing.T) {
+	const path = "example.org/jobs"
+	pkg := checkPackage(t, path, `package jobs
+type Plan struct{}
+type Base struct{}
+func (*Base) Record(n int)
+type Task interface{ Main() }
+func XGot_Plan_Main(p interface{MainEntry()}, jobs ...Task)
+`, nil)
+	c, err := newClassExport(pkg, "Plan", "Base", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.importPath = path + "/classes"
+	m := newManifest("host", packageBindings{Path: path})
+	m.classes = c
+	if err := c.prepare(&m, pkg, &m.Bindings[0]); err != nil {
+		t.Fatal(err)
+	}
+	imp := testIndex(xgofront.Packages{path: pkg})
+	for _, archive := range []string{"", "api.zip"} {
+		m.archive = archive
+		g := newGenerator()
+		src, err := g.generateBindings(m, imp, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantSource(t, string(src), "func resolveWork(", "BindCommandArg(resolveWork,")
+		rejectSource(t, string(src), "func resolveProject(", "func resolvePeer(")
+
+		g = newGenerator()
+		g.image.Hosts = map[string]bool{path + ".XGot_Plan_Main": true}
+		src, err = g.generateBindings(m, imp, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantSource(t, string(src), "BindClasses(classes.Model())", "_ \"example.org/jobs\"")
+		rejectSource(t, string(src), "func resolve", "XgoBaseRecord")
+	}
+}
+
 func TestClassCallbackInterfaces(t *testing.T) {
 	const path = "example.org/jobs"
 	pkg := checkPackage(t, path, `package jobs
