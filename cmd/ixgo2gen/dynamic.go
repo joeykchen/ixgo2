@@ -344,10 +344,21 @@ func (p *{{.Root}}) {{.NewWork}}(class string) *{{.Work}} {return &{{.Work}}{ {{
 func (p *{{.Root}}) Main(){framework.{{.Entry}}(p,p.order...)}
 func (p *{{.Root}}) MainEntry(){dynamic.Run(p.data)}
 func (w *{{.Work}}) Main(){dynamic.Run(w.data)}
+{{if or .Hooks.Clone .Hooks.Groups}}
+func (p *{{.Root}}) accepts(w *{{.Work}}, class string) bool {
+    if p==nil || w==nil || w.{{.Root}}!=p || w.class!=class {return false}
+    original:=p.originals[class]
+    return original!=nil && original!=w
+}
+{{end}}
 {{if .Hooks.Name}}func (w *{{.Work}}) {{.Hooks.Prefix}}ClassName() string {return w.class}
 {{end}}{{if .Hooks.Clone}}func (w *{{.Work}}) {{.Hooks.Prefix}}CloneMain(source {{.Native}}) {
+    src,_:=source.(*{{.Work}})
+    if src==nil || src==w || !src.{{.Root}}.accepts(w,src.class){{if .Hooks.Groups}} || src.{{.Root}}.groups.Contains(w){{end}} {
+        panic("dynamic: invalid clone parent or target")
+    }
     w.data=nil
-    if parent:=source.(*{{.Work}}).data; parent!=nil && parent.Fork(w) { w.Main() }
+    if parent:=src.data; parent!=nil && parent.Fork(w) { w.Main() }
 }
 
 {{end}}{{if .Hooks.Fields}}func (p *{{.Root}}) {{.Hooks.Prefix}}FieldPtr(name string)any{
@@ -359,9 +370,7 @@ func (w *{{.Work}}) {{.Hooks.Prefix}}FieldPtr(name string)any{return dynamic.Fie
 {{end}}{{if .Hooks.Groups}}func (p *{{.Root}}) {{.Group}}(name string)[]*{{.Work}} {return p.groups.Items(name)}
 func (p *{{.Root}}) {{.Hooks.Prefix}}GroupClass(name string)string{return p.groups.Class(name)}
 func (p *{{.Root}}) {{.Hooks.Prefix}}SetGroup(name string,values []{{.Native}}){
-    dynamic.Replace(&p.groups,name,values,func(w *{{.Work}},class string) bool {
-        return w.{{.Root}}==p && w.class==class && w!=p.originals[class]
-    },func(w *{{.Work}}){w.data=nil})
+    dynamic.Replace(&p.groups,name,values,p.accepts,func(w *{{.Work}}){w.data=nil})
 }
 
 {{end}}// {{.Model}} connects the native project and its work classes to the script.

@@ -47,6 +47,21 @@ func (g *Groups[W]) Class(name string) string {
 	return ""
 }
 
+// Contains reports whether a work object is in use by a group. During a
+// replacement the current and proposed items must both keep their identity.
+func (g *Groups[W]) Contains(w *W) bool {
+	if g.active != nil && !g.writing {
+		_, ok := g.active[w]
+		return ok
+	}
+	for _, group := range g.byName {
+		if slices.Contains(group.items, w) || slices.Contains(group.pending, w) {
+			return true
+		}
+	}
+	return false
+}
+
 // In the common case reuse the membership index, excluding this
 // group's old positions. Nested writes must also respect the previous
 // and proposed positions of any group currently in a callback.
