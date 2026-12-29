@@ -555,14 +555,20 @@ func TestCopy(t *testing.T) {
 }
 
 func TestClassEntryFailurePreservesHost(t *testing.T) {
-	const library = `package jobs
+	bin := filepath.Join(t.TempDir(), "ixgo2gen.exe")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build ixgo2gen: %v\n%s", err, out)
+	}
+	const framework = `package jobs
 const XGoPackage = true
+func Version() string { return "1" }
 type Plan struct{}
 type TaskBase struct{}
-type Task interface { Main(); Assign(int) }
+type Task interface { Main(); Assign(int); JobClassName() string }
 func (*TaskBase) Assign(int) {}
-func XGot_Plan_Main(p interface{MainEntry()}, tasks ...Task) {}
+type Project interface { MainEntry(); JobGroupClass(string) string }
 `
+	const library = framework + "func XGot_Plan_Main(p Project, tasks ...Task) {}\n"
 	t.Chdir(testModule(t, map[string]string{
 		"go.mod":       "module example.org/app\ngo 1.26.0\n",
 		"gox.mod":      "xgo 1.8.0\nproject main.plan Plan example.org/app/jobs\nclass -embed *.task TaskBase\n",
@@ -570,27 +576,50 @@ func XGot_Plan_Main(p interface{MainEntry()}, tasks ...Task) {}
 	}))
 	t.Setenv("GOFILE", "")
 	t.Setenv("IXGO2GEN_CHECK", "")
-	cmd := generatorCommand("host", "-o", "host", "-classpkg", "classes", "-runtime")
+	t.Setenv("IXGO2GEN_IMAGE", "")
+	t.Setenv("IXGO2GEN_OVERLAY", "")
+	cmd := generatorCommand("host", "-o", "host", "-runtime", "-classpkg", "host/dynjobs")
 	if err := cmd(); err != nil {
 		t.Fatal(err)
 	}
-	// The framework itself still builds. Only the generated work class
-	// would violate the launcher's new interface.
-	bad := strings.Replace(library, "Assign(int)", "Assign(string)", 1)
-	if err := os.WriteFile("jobs/jobs.go", []byte(bad), 0644); err != nil {
-		t.Fatal(err)
+	write := func(src string) {
+		t.Helper()
+		if err := os.WriteFile("jobs/jobs.go", []byte(src), 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
+	// The framework still builds. Only the generated work class would
+	// violate the launcher's new interface.
+	write(strings.Replace(library, "Assign(int)", "Assign(string)", 1))
 	for _, args := range [][]string{nil, {"-check"}} {
 		if err := cmd(args...); err == nil || !strings.Contains(err.Error(), "Assign") {
 			t.Fatalf("expected a method mismatch, got %v", err)
 		}
 	}
-	if err := os.WriteFile("jobs/jobs.go", []byte(library), 0644); err != nil {
-		t.Fatal(err)
+	// Version would let a mistaken fallback silently generate a plain host.
+	write(strings.Replace(library, "JobGroupClass", "AppGroupClass", 1))
+	for _, args := range [][]string{{"host", "-o", "host"}, {"host", "-o", "host", "-runtime"}} {
+		out, err := exec.Command(bin, args...).CombinedOutput()
+		if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
+			t.Errorf("ixgo2gen %v: expected exit 1, got %v\n%s", args, err, out)
+			continue
+		}
+		wantSource(t, string(out), "conflicting class hook prefixes", `"Job"`, `"App"`)
 	}
+	write(library)
 	if err := cmd("-check"); err != nil {
 		t.Fatalf("failed generation changed a working host: %v", err)
 	}
+	// With no launcher, the same framework is an ordinary host.
+	write(framework)
+	if err := generatorCommand("host", "-o", "plain")(); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile("plain/bindings_gen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(src), "jobs.Version", `[]string{"main"}`)
 }
 
 type plannerCase struct {

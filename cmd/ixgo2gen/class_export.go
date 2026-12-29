@@ -63,8 +63,9 @@ func (exports exportFiles) packagePath(dir string) (string, error) {
 }
 
 func (m *manifest) discoverClasses(mod *modfile.File, out, dir string, hooks *classHooks, exports exportFiles) error {
+	auto := dir == "" && hooks == nil
 	if len(mod.Projects) != 1 || len(mod.Projects[0].Works) != 1 || mod.Projects[0].Class == "" {
-		if dir == "" && hooks == nil {
+		if auto {
 			return nil
 		}
 		return fmt.Errorf("-classpkg requires one project and one work base in %s", mod.Syntax.Name)
@@ -76,7 +77,7 @@ func (m *manifest) discoverClasses(mod *modfile.File, out, dir string, hooks *cl
 	}
 	c, err := newClassExport(pkg, p.Class, p.Works[0].Class, hooks)
 	if err != nil {
-		if dir == "" && hooks == nil {
+		if _, mismatch := err.(launcherMismatch); auto && mismatch {
 			return nil
 		}
 		return err
