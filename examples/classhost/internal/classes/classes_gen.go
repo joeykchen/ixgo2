@@ -20,7 +20,7 @@ type Plan struct {
 // Task is a native work class with per-instance script storage.
 type Task struct {
 	framework.TaskBase
-	Plan  *Plan
+	owner *Plan
 	class string
 	data  dynamic.Instance
 }
@@ -43,7 +43,10 @@ func (p *Plan) Original(name string) *Task { return p.originals[name] }
 
 // NewWork creates a native work object for cloning or group membership.
 // It has no script state until attached by the corresponding hook.
-func (p *Plan) NewWork(class string) *Task { return &Task{Plan: p, class: class} }
+func (p *Plan) NewWork(class string) *Task { return &Task{owner: p, class: class} }
+
+// Owner returns the project that created this work object.
+func (w *Task) Owner() *Plan { return w.owner }
 
 // Main enters the native framework.
 func (p *Plan) Main()      { framework.XGot_Plan_Main(p, p.order...) }
@@ -51,7 +54,7 @@ func (p *Plan) MainEntry() { dynamic.Run(p.data) }
 func (w *Task) Main()      { dynamic.Run(w.data) }
 
 func (p *Plan) accepts(w *Task, class string) bool {
-	if p == nil || w == nil || w.Plan != p || w.class != class {
+	if p == nil || w == nil || w.owner != p || w.class != class {
 		return false
 	}
 	original := p.originals[class]
@@ -61,7 +64,7 @@ func (p *Plan) accepts(w *Task, class string) bool {
 func (w *Task) JobClassName() string { return w.class }
 func (w *Task) JobCloneMain(source framework.Task) {
 	src, _ := source.(*Task)
-	if src == nil || src == w || !src.Plan.accepts(w, src.class) || src.Plan.groups.Contains(w) {
+	if src == nil || src == w || !src.owner.accepts(w, src.class) || src.owner.groups.Contains(w) {
 		panic("dynamic: invalid clone parent or target")
 	}
 	w.data = nil

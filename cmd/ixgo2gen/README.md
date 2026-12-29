@@ -599,7 +599,7 @@ project main.plan Plan example.org/host/planner
 class -embed *.task TaskBase
 ```
 
-The native package exports the two base structs and a launcher such as
+The native package exports two distinct base structs and a launcher such as
 `XGot_Plan_Main(p interface{ MainEntry() }, jobs ...Task)`. The work
 parameter can also use `...interface{ Main() }`. Generate in a separate
 host package. In addition to the archive and bindings, the tool writes
@@ -699,9 +699,10 @@ An explicit script main retains its own startup logic. See the
   clone or group hook. Clone from a parent of the same class in the same
   project. An original or a group member can be a parent, never a target.
   The hook panics on invalid ownership before changing script state.
-  The original index and script storage stay private.
-  If the project already provides `Original`, `NewWork` or `Group`, the
-  generator appends underscores to the helper to preserve the native API.
+  Read the project with `w.Owner()`. Even a native shallow copy retains
+  its project. The owner, original index and script storage stay private.
+  If the embedded base already provides `Original`, `NewWork`, `Group` or
+  `Owner`, the generator appends underscores to the corresponding helper.
 
   For a custom lifecycle, use `classes.Model().Register(obj, instance)` with
   `dynamic.NewInstance` or another implementation of `runtime.ClassInstance`.

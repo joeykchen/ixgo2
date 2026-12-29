@@ -100,6 +100,10 @@ func WithExtensions(filename string, specs ...ExtensionSpec) Option {
 // Prepare the list once. Each application resolves it against its own
 // project after installing every declaration and before creating bindings.
 func extensionOption(filename string, specs []ExtensionSpec) Option {
+	if len(specs) == 0 {
+		// No project-specific values need to escape in the default case.
+		return func(h *Host) error { return h.RegisterExtensions() }
+	}
 	var imports []modfile.Import
 	if filename != "" {
 		imports = make([]modfile.Import, len(specs))

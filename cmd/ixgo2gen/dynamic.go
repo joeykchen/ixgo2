@@ -108,32 +108,36 @@ func newClassExport(pkg *types.Package, root, base string, hooks *classHooks) (*
 	return c, nil
 }
 
+// Method inference and public helpers must agree on which members are
+// already provided by an embedded framework base.
+func nativeMember(pkg *types.Package, base, name string) types.Object {
+	if t := pkg.Scope().Lookup(base); t != nil {
+		member, _, _ := types.LookupFieldOrMethod(t.Type(), true, nil, name)
+		return member
+	}
+	return nil
+}
+
 // Infer only structural requirements the embedded framework does not
 // already satisfy. Frameworks using optional type assertions have no such
 // requirements and use the complete XGo protocol.
 func (c *classExport) inferHooks(pkg *types.Package, work *types.Interface, item types.Type) error {
 	h := &c.hooks
 	str := types.Typ[types.String]
-	native := func(base, name string) types.Object {
-		if t := pkg.Scope().Lookup(base); t != nil {
-			member, _, _ := types.LookupFieldOrMethod(t.Type(), true, nil, name)
-			return member
-		}
-		return nil
-	}
-	for _, rule := range []struct {
-		iface           *types.Interface
-		base, suffix    string
-		enable          *bool
-		params, results []types.Type
+	rules := [...]struct {
+		iface             *types.Interface
+		base, suffix      string
+		enable, companion *bool
+		params, results   []types.Type
 	}{
-		{work, c.base, "ClassName", &h.Name, nil, []types.Type{str}},
-		{work, c.base, "CloneMain", &h.Clone, []types.Type{item}, nil},
-		{work, c.base, "FieldPtr", &h.WorkField, []types.Type{str}, []types.Type{anyType}},
-		{c.project, c.root, "FieldPtr", &h.ProjectField, []types.Type{str}, []types.Type{anyType}},
-		{c.project, c.root, "GroupClass", &h.GroupClass, []types.Type{str}, []types.Type{str}},
-		{c.project, c.root, "SetGroup", &h.SetGroup, []types.Type{str, types.NewSlice(item)}, nil},
-	} {
+		{work, c.base, "ClassName", &h.Name, nil, nil, []types.Type{str}},
+		{work, c.base, "CloneMain", &h.Clone, nil, []types.Type{item}, nil},
+		{work, c.base, "FieldPtr", &h.WorkField, &h.ProjectField, []types.Type{str}, []types.Type{anyType}},
+		{c.project, c.root, "FieldPtr", &h.ProjectField, &h.WorkField, []types.Type{str}, []types.Type{anyType}},
+		{c.project, c.root, "GroupClass", &h.GroupClass, &h.SetGroup, []types.Type{str}, []types.Type{str}},
+		{c.project, c.root, "SetGroup", &h.SetGroup, &h.GroupClass, []types.Type{str, types.NewSlice(item)}, nil},
+	}
+	for _, rule := range rules {
 		for m := range rule.iface.Methods() {
 			prefix, ok := strings.CutSuffix(m.Name(), rule.suffix)
 			if !ok || !token.IsExported(prefix) {
@@ -143,7 +147,7 @@ func (c *classExport) inferHooks(pkg *types.Package, work *types.Interface, item
 			if sig.Variadic() || !tupleMatches(sig.Params(), rule.params...) || !tupleMatches(sig.Results(), rule.results...) {
 				continue
 			}
-			if fn, ok := native(rule.base, m.Name()).(*types.Func); ok && types.Identical(fn.Type(), sig) {
+			if fn, ok := nativeMember(pkg, rule.base, m.Name()).(*types.Func); ok && types.Identical(fn.Type(), sig) {
 				continue
 			}
 			if h.Prefix != "" && h.Prefix != prefix {
@@ -152,20 +156,15 @@ func (c *classExport) inferHooks(pkg *types.Package, work *types.Interface, item
 			h.Prefix, *rule.enable = prefix, true
 		}
 	}
-	// Fill optional companions only if doing so preserves the native API.
+	// With no required hooks, offer the default protocol. Otherwise fill
+	// just the companions of required methods. Keep native members intact.
 	optional := h.Prefix == ""
-	if optional {
-		h.Prefix = "XGo"
-		h.Name = native(c.base, "XGoClassName") == nil
-		h.Clone = native(c.base, "XGoCloneMain") == nil
-	}
-	if optional || h.Fields() {
-		h.ProjectField = h.ProjectField || native(c.root, h.Prefix+"FieldPtr") == nil
-		h.WorkField = h.WorkField || native(c.base, h.Prefix+"FieldPtr") == nil
-	}
-	if optional || h.Groups() {
-		h.GroupClass = h.GroupClass || native(c.root, h.Prefix+"GroupClass") == nil
-		h.SetGroup = h.SetGroup || native(c.root, h.Prefix+"SetGroup") == nil
+	h.Prefix = cmp.Or(h.Prefix, "XGo")
+	for _, rule := range rules {
+		needed := optional || rule.companion != nil && *rule.companion
+		if needed && !*rule.enable {
+			*rule.enable = nativeMember(pkg, rule.base, h.Prefix+rule.suffix) == nil
+		}
 	}
 	return nil
 }
@@ -213,6 +212,10 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 	if !validPackageName(target) || target == "main" {
 		return nil, fmt.Errorf("dynamic: invalid target %q", target)
 	}
+	// The generated binding table keys each native resolver by base name.
+	if root == work {
+		return nil, fmt.Errorf("dynamic: project and work classes need distinct bases, both use %s.%s", pkg.Path(), root)
+	}
 	for _, class := range []string{root, work} {
 		typ, ok := pkg.Scope().Lookup(class).(*types.TypeName)
 		if !ok || !typ.Exported() {
@@ -230,26 +233,23 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 		native = "interface{Main()}"
 	}
 	// Keep the embedded type and its promoted API available to the launcher.
-	project := pkg.Scope().Lookup(root).Type()
-	method := func(name string) string {
-		for {
-			member, _, _ := types.LookupFieldOrMethod(project, true, nil, name)
-			if name != root && member == nil {
-				return name
-			}
+	method := func(base, name string) string {
+		for name == base || nativeMember(pkg, base, name) != nil {
 			name += "_"
 		}
+		return name
 	}
 	var source bytes.Buffer
 	err := dynamicSource.Execute(&source, struct {
 		Package, Path, Root, Work, Base, Native, Entry string
-		Model, New, Original, NewWork, Group           string
+		Model, New, Original, NewWork, Group, Owner    string
 		Hooks                                          classHooks
 	}{
 		Package: target, Path: strconv.Quote(pkg.Path()), Root: root, Work: name,
 		Base: work, Native: native, Entry: c.entryFunc, Hooks: c.hooks,
 		Model: c.helperName("Model"), New: c.helperName("New"),
-		Original: method("Original"), NewWork: method("NewWork"), Group: method("Group"),
+		Original: method(root, "Original"), NewWork: method(root, "NewWork"),
+		Group: method(root, "Group"), Owner: method(work, "Owner"),
 	})
 	if err != nil {
 		return nil, err
@@ -337,7 +337,7 @@ type {{.Root}} struct {
 // {{.Work}} is a native work class with per-instance script storage.
 type {{.Work}} struct {
     framework.{{.Base}}
-    {{.Root}} *{{.Root}}
+    owner *{{.Root}}
     class string
     data dynamic.Instance
 }
@@ -358,7 +358,10 @@ func (p *{{.Root}}) {{.Original}}(name string) *{{.Work}} {return p.originals[na
 
 // {{.NewWork}} creates a native work object for cloning or group membership.
 // It has no script state until attached by the corresponding hook.
-func (p *{{.Root}}) {{.NewWork}}(class string) *{{.Work}} {return &{{.Work}}{ {{.Root}}:p,class:class}}
+func (p *{{.Root}}) {{.NewWork}}(class string) *{{.Work}} {return &{{.Work}}{owner:p,class:class}}
+
+// {{.Owner}} returns the project that created this work object.
+func (w *{{.Work}}) {{.Owner}}() *{{.Root}} {return w.owner}
 
 // Main enters the native framework.
 func (p *{{.Root}}) Main(){framework.{{.Entry}}(p,p.order...)}
@@ -366,7 +369,7 @@ func (p *{{.Root}}) MainEntry(){dynamic.Run(p.data)}
 func (w *{{.Work}}) Main(){dynamic.Run(w.data)}
 {{if or .Hooks.Clone .Hooks.SetGroup}}
 func (p *{{.Root}}) accepts(w *{{.Work}}, class string) bool {
-    if p==nil || w==nil || w.{{.Root}}!=p || w.class!=class {return false}
+    if p==nil || w==nil || w.owner!=p || w.class!=class {return false}
     original:=p.originals[class]
     return original!=nil && original!=w
 }
@@ -374,7 +377,7 @@ func (p *{{.Root}}) accepts(w *{{.Work}}, class string) bool {
 {{if .Hooks.Name}}func (w *{{.Work}}) {{.Hooks.Prefix}}ClassName() string {return w.class}
 {{end}}{{if .Hooks.Clone}}func (w *{{.Work}}) {{.Hooks.Prefix}}CloneMain(source {{.Native}}) {
     src,_:=source.(*{{.Work}})
-    if src==nil || src==w || !src.{{.Root}}.accepts(w,src.class){{if .Hooks.Groups}} || src.{{.Root}}.groups.Contains(w){{end}} {
+    if src==nil || src==w || !src.owner.accepts(w,src.class){{if .Hooks.Groups}} || src.owner.groups.Contains(w){{end}} {
         panic("dynamic: invalid clone parent or target")
     }
     w.data=nil

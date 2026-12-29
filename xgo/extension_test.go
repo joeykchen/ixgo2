@@ -50,6 +50,22 @@ func TestExtensionBatch(t *testing.T) {
 	}
 }
 
+func TestEmptyExtensions(t *testing.T) {
+	opt, specs, err := xgo.ProjectExtensions("main.flow")
+	if err != nil || len(specs) != 0 {
+		t.Fatal(specs, err)
+	}
+	for _, apply := range []xgo.Option{opt, xgo.WithExtensions("main.flow")} {
+		h := &xgo.Host{}
+		if err := apply(h); err != nil || h.Bindings != nil || h.Frontend.Declarations != nil {
+			t.Fatal("empty option changed the host", err)
+		}
+		if err := apply(nil); err == nil {
+			t.Fatal("accepted a nil host")
+		}
+	}
+}
+
 func TestProjectExtensions(t *testing.T) {
 	base, _ := workflow(t)
 	pair := func(path string) xgo.ProjectExtension {
