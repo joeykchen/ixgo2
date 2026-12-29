@@ -174,8 +174,8 @@ func XGot_Plan_Main(p Project, jobs ...Task)
 	}
 }
 
-func TestClassModelName(t *testing.T) {
-	for _, name := range []string{"BindGroup", "Lookup", "Register", "Model"} {
+func TestClassHelperNames(t *testing.T) {
+	for _, name := range []string{"BindGroup", "Lookup", "Register", "Model", "Instance", "Peer", "New"} {
 		pkg := checkPackage(t, "example.org/jobs", fmt.Sprintf(`package jobs
 type Plan struct{}
 type Task struct{}
@@ -186,11 +186,15 @@ func XGot_Plan_Main(p any, jobs ...%s)
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		model := "Model"
-		if name == model {
+		model, newProject := "Model", "New"
+		switch name {
+		case model:
 			model += "_"
+		case newProject:
+			newProject += "_"
 		}
-		wantSource(t, string(src), "type "+name+" struct", "func "+model+"() dynamic.ClassModel")
+		wantSource(t, string(src), "type "+name+" struct", "func "+model+"() dynamic.ClassModel", "func "+newProject+"(")
+		rejectSource(t, string(src), "func Peer(", "type Instance =")
 	}
 }
 
@@ -264,7 +268,6 @@ type XGoFieldPtr struct{}
 type IXGoScriptObject struct{}
 type Main struct{}
 type Param[T any] struct{}
-type Instance interface{ Main() }
 `
 	for _, tc := range []struct{ base, params string }{
 		{"Task", "p interface{MainEntry()}"},
@@ -274,7 +277,6 @@ type Instance interface{ Main() }
 		{"Task", "p any, jobs ...BadJob"},
 		{"Task", "p BadPlan, jobs ...Job"},
 		{"Task", "p interface{Main(int)}, jobs ...Job"},
-		{"Task", "p any, jobs ...Instance"},
 		{"Data", "p any, jobs ...Job"},
 		{"XGoCloneMain", "p any, jobs ...Job"},
 		{"XGoFieldPtr", "p any, jobs ...Job"},

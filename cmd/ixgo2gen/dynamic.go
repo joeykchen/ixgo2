@@ -177,9 +177,8 @@ func anonymousWrapper(root, base string) string {
 	return "WorkClass"
 }
 
-// Keep the model constructor distinct from generated framework types.
-func (c *classExport) modelName() string {
-	name := "Model"
+// The generated constructors share a package with both native types.
+func (c *classExport) helperName(name string) string {
 	for name == c.root || name == c.wrapper {
 		name += "_"
 	}
@@ -212,10 +211,10 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 	}
 	var source bytes.Buffer
 	err := dynamicSource.Execute(&source, struct {
-		Package, Path, Root, Work, Base, Native, Entry, Model string
-		Hooks                                                 classHooks
+		Package, Path, Root, Work, Base, Native, Entry, Model, New string
+		Hooks                                                      classHooks
 	}{
-		target, strconv.Quote(pkg.Path()), root, name, work, native, c.entryFunc, c.modelName(), c.hooks,
+		target, strconv.Quote(pkg.Path()), root, name, work, native, c.entryFunc, c.helperName("Model"), c.helperName("New"), c.hooks,
 	})
 	if err != nil {
 		return nil, err
@@ -290,14 +289,11 @@ import (
     framework {{.Path}}
 )
 
-// Instance is the script side of a project or work class.
-type Instance = dynamic.Instance
-
 // {{.Root}} owns the original work classes in declaration order.
 type {{.Root}} struct {
     framework.{{.Root}}
     {{.Work}}s map[string]*{{.Work}}
-    Data Instance
+    Data dynamic.Instance
     order []{{.Native}}
 {{if .Hooks.Groups}}    groups dynamic.Groups[{{.Work}}]
 {{end -}}
@@ -308,11 +304,11 @@ type {{.Work}} struct {
     framework.{{.Base}}
     {{.Root}} *{{.Root}}
     Class string
-    Data Instance
+    Data dynamic.Instance
 }
 
-// New creates the original work classes in declaration order.
-func New(names ...string) *{{.Root}} {
+// {{.New}} creates the original work classes in declaration order.
+func {{.New}}(names ...string) *{{.Root}} {
     p:=&{{.Root}}{ {{.Work}}s:make(map[string]*{{.Work}},len(names)), order:make([]{{.Native}},len(names))}
     for i,name:=range names {
         if name=="" || p.{{.Work}}s[name]!=nil {panic("empty or duplicate class: "+name)}
@@ -352,9 +348,9 @@ func (p *{{.Root}}) {{.Hooks.Prefix}}SetGroup(name string,values []{{.Native}}){
 {{end}}// {{.Model}} connects the native project and its work classes to the script.
 func {{.Model}}() dynamic.ClassModel {
     return dynamic.ClassModel{
-        New: func(names ...string)any{return New(names...)},
+        New: func(names ...string)any{return {{.New}}(names...)},
         Lookup: func(owner any,name string)any{return owner.(*{{.Root}}).{{.Work}}s[name]},
-        Register: func(owner any, inst Instance) {
+        Register: func(owner any, inst dynamic.Instance) {
             switch obj:=owner.(type) {
             case *{{.Root}}: obj.Data=inst
             case *{{.Work}}: obj.Data=inst
@@ -377,11 +373,5 @@ func (p *{{.Root}}) IXGoScriptObject() any {
 func (w *{{.Work}}) IXGoScriptObject() any {
 	if w==nil{return nil}
 	return dynamic.Self(w.Data)
-}
-
-// Peer returns the exact script instance{{if .Hooks.Clone}}, including for same-name clones{{end}}.
-func Peer(v any)any {
-    w,_:=v.(*{{.Work}})
-    return w.IXGoScriptObject()
 }
 `))

@@ -885,7 +885,10 @@ The host owns constructors and custom launchers. See the
 ### Host-managed projects
 
 Run `ixgo2gen host -classpkg classes` to derive the project factory and
-work adapters from the framework declaration. The generated `NewHost()`
+work adapters from the framework declaration. The classes package exposes
+the concrete `New` constructor and `Model` for VM attachment. If a generated
+type already owns either name, the generator appends underscores to the
+constructor name until it is available. The generated `NewHost()`
 accepts both class projects and plain scripts. See the
 [project factory test](host_test.go).
 

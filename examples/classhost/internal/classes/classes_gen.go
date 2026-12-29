@@ -8,14 +8,11 @@ import (
 	"github.com/joeykchen/ixgo2/xgo/dynamic"
 )
 
-// Instance is the script side of a project or work class.
-type Instance = dynamic.Instance
-
 // Plan owns the original work classes in declaration order.
 type Plan struct {
 	framework.Plan
 	Tasks  map[string]*Task
-	Data   Instance
+	Data   dynamic.Instance
 	order  []framework.Task
 	groups dynamic.Groups[Task]
 }
@@ -25,7 +22,7 @@ type Task struct {
 	framework.TaskBase
 	Plan  *Plan
 	Class string
-	Data  Instance
+	Data  dynamic.Instance
 }
 
 // New creates the original work classes in declaration order.
@@ -69,7 +66,7 @@ func Model() dynamic.ClassModel {
 	return dynamic.ClassModel{
 		New:    func(names ...string) any { return New(names...) },
 		Lookup: func(owner any, name string) any { return owner.(*Plan).Tasks[name] },
-		Register: func(owner any, inst Instance) {
+		Register: func(owner any, inst dynamic.Instance) {
 			switch obj := owner.(type) {
 			case *Plan:
 				obj.Data = inst
@@ -99,10 +96,4 @@ func (w *Task) IXGoScriptObject() any {
 		return nil
 	}
 	return dynamic.Self(w.Data)
-}
-
-// Peer returns the exact script instance, including for same-name clones.
-func Peer(v any) any {
-	w, _ := v.(*Task)
-	return w.IXGoScriptObject()
 }
