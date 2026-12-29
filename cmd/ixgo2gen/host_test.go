@@ -976,7 +976,7 @@ func Title() string { return Find().Text() }
 		{[]string{"-o", host, "-classpkg", host}, host, host},
 	} {
 		want := fmt.Sprintf("framework=example.org/app/author, host=example.org/app/%s, classes=example.org/app/%s", tc.host, tc.classes)
-		if err := generatorCommand("host")(tc.args...); err == nil || !strings.Contains(err.Error(), want) {
+		if err := generatorCommand("host")(tc.args...); err == nil || !strings.HasSuffix(err.Error(), want) {
 			t.Errorf("host %v: got %v, want %s", tc.args, err, want)
 		}
 	}
