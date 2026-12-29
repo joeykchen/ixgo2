@@ -2,7 +2,6 @@ package xgofront
 
 import (
 	"archive/zip"
-	"cmp"
 	"errors"
 	"fmt"
 	"go/token"
@@ -53,40 +52,42 @@ func (c Config) ClassInfo(filename string) (project *modfile.Project, isProject 
 	return project, isProject, nil
 }
 
-// AddClassImport makes a package available under name in the project owning
-// filename, including its work classes. Named imports require a known project.
-// An empty name uses the imported package's declared name.
-func (c *Config) AddClassImport(filename, name, path string) error {
-	if path == "" || name != "" && (name == "_" || !token.IsIdentifier(name)) {
-		return fmt.Errorf("XGo: expected a package path and an optional import name")
+// AddClassImports installs implicit imports in the project owning filename
+// and its work classes. A batch shares a single project lookup and is applied
+// atomically. Empty names use the declared package names.
+func (c *Config) AddClassImports(filename string, imports ...modfile.Import) error {
+	if len(imports) == 0 {
+		return nil
+	}
+	for _, imp := range imports {
+		if imp.Path == "" || imp.Name != "" && (imp.Name == "_" || !token.IsIdentifier(imp.Name)) {
+			return fmt.Errorf("XGo: expected a package path and an optional import name")
+		}
 	}
 	p, _, err := c.ClassInfo(filename)
 	if err != nil {
 		return err
 	}
 	if p == nil {
-		if name != "" {
-			return fmt.Errorf("XGo: import %q requires a class project for %q", name, filename)
+		for _, imp := range imports {
+			if imp.Name != "" {
+				return fmt.Errorf("XGo: import %q requires a class project for %q", imp.Name, filename)
+			}
 		}
 		return nil
 	}
-	for _, imp := range p.Import {
-		if imp.Path == path {
-			// Repeating a declared package name explicitly is idempotent.
-			declared := typecheck.DeclarationName(c.Declarations[path])
-			if cmp.Or(imp.Name, declared) == cmp.Or(name, declared) {
-				return nil
-			}
-		}
-	}
-	add := &modfile.Import{Name: name, Path: path}
-	if err := checkClassImports(p.Class, append(slices.Clip(p.Import), add), c.declaredName); err != nil {
+
+	add, err := checkClassImports(p, imports, c.declaredName)
+	if err != nil || len(add) == 0 {
 		return err
 	}
 	// A Config copied from a host must keep its own imports.
 	extra := make(map[string][]*modfile.Import, len(c.classImports)+1)
 	maps.Copy(extra, c.classImports)
-	extra[p.Ext] = append(slices.Clip(extra[p.Ext]), add)
+	if prev := extra[p.Ext]; len(prev) != 0 {
+		add = slices.Concat(prev, add)
+	}
+	extra[p.Ext] = add
 	c.classImports = extra
 	return nil
 }
@@ -105,28 +106,48 @@ func (s *Source) importedName(path string) (string, error) {
 	return pkg.Name(), nil
 }
 
-// XGo stores implicit imports by their visible name. Reject collisions
-// before a later package can replace an earlier one in that table.
-func checkClassImports(class string, imports []*modfile.Import, resolve func(string) (string, error)) error {
-	names := make(map[string]string, len(imports))
-	for _, imp := range imports {
-		name := imp.Name
+// XGo stores implicit imports by their visible name. Check existing
+// and requested imports together, returning only the new ones in input order.
+func checkClassImports(p *modfile.Project, imports []modfile.Import, resolve func(string) (string, error)) ([]*modfile.Import, error) {
+	names := make(map[string]string, len(p.Import)+len(imports))
+	unknown := make(map[string]bool)
+	accept := func(name, path string) (bool, error) {
 		if name == "" {
 			var err error
-			name, err = resolve(imp.Path)
+			name, err = resolve(path)
 			if err != nil {
-				return err
+				return false, err
 			}
 			if name == "" {
-				continue
+				// Archive and source packages may only be known at compile time.
+				seen := unknown[path]
+				unknown[path] = true
+				return !seen, nil
 			}
 		}
-		if prev, ok := names[name]; ok && prev != imp.Path {
-			return fmt.Errorf("XGo project %s already imports %q as %s, cannot add %q", class, prev, name, imp.Path)
+		prev, seen := names[name]
+		if seen && prev != path {
+			return false, fmt.Errorf("XGo project %s already imports %q as %s, cannot add %q", p.Class, prev, name, path)
 		}
-		names[name] = imp.Path
+		names[name] = path
+		return !seen, nil
 	}
-	return nil
+	for _, imp := range p.Import {
+		if _, err := accept(imp.Name, imp.Path); err != nil {
+			return nil, err
+		}
+	}
+	add := make([]*modfile.Import, 0, len(imports))
+	for _, imp := range imports {
+		ok, err := accept(imp.Name, imp.Path)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			add = append(add, &modfile.Import{Name: imp.Name, Path: imp.Path})
+		}
+	}
+	return add, nil
 }
 
 type classLookup func(string) (*modfile.Project, bool)

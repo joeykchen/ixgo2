@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/goplus/mod/modfile"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/xgo"
 )
@@ -140,6 +141,31 @@ func TestExtensionConflictOrder(t *testing.T) {
 		if err := h.RegisterExtensions(testExtension("lib")); err != nil {
 			t.Fatal("a failed batch reserved the package", err)
 		}
+	}
+}
+
+func TestClassExtensionBatchUsesOneProject(t *testing.T) {
+	base, project := workflow(t)
+	calls := 0
+	base.Frontend.LookupClass = func(ext string) (*modfile.Project, bool) {
+		calls++
+		return project, ext == ".flow" || ext == ".job"
+	}
+	a, b := testExtension("example.org/one"), testExtension("example.org/two")
+	opt := xgo.WithExtensions("main.flow", a.As("left"), b.As("right"))
+	for range 2 {
+		next := base
+		calls = 0
+		if err := opt(&next); err != nil || calls != 1 {
+			t.Fatalf("project lookup ran %d times for one batch: %v", calls, err)
+		}
+		p, _, err := next.Frontend.ClassInfo("Step.job")
+		if err != nil || p == nil || len(p.Import) != 2 || p.Import[0].Name != "left" || p.Import[1].Name != "right" {
+			t.Fatal("lost class import order", p, err)
+		}
+	}
+	if len(project.Import) != 0 {
+		t.Fatal("class imports leaked into the original project")
 	}
 }
 

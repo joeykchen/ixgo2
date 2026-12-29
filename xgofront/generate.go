@@ -63,13 +63,13 @@ type Config struct {
 	// TrackSources records the selected entry files in Source.Matches.
 	// The matcher can outlive the build and the export cache.
 	TrackSources bool
-	// Imports added by AddClassImport, keyed by the project's canonical extension.
+	// Imports added by AddClassImports, keyed by the project's canonical extension.
 	classImports map[string][]*modfile.Import
 	classHooks   *classHooks
 }
 
 // Clone copies the mutable build inputs. File systems, type identities,
-// importers and callbacks remain shared. AddClassImport already isolates
+// importers and callbacks remain shared. AddClassImports already isolates
 // edits to the private class import table.
 func (c Config) Clone() Config {
 	c.API = slices.Clone(c.API)
@@ -349,7 +349,7 @@ func (b *compilation) prepareSource(pkg *xast.Package, entry bool, goFiles []*as
 		if file.IsClass {
 			p, _ := b.lookup.project(path.Base(name))
 			if p != nil && len(p.Import) > 1 && !checked[p] {
-				if err := checkClassImports(p.Class, p.Import, src.importedName); err != nil {
+				if _, err := checkClassImports(p, nil, src.importedName); err != nil {
 					return Source{}, err
 				}
 				checked[p] = true

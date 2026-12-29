@@ -360,7 +360,7 @@ func TestExportCacheClassOverrides(t *testing.T) {
 	}
 	archived := project(base)
 	extended := base
-	if err := extended.AddClassImport("main.flow", "text", "fmt"); err != nil {
+	if err := extended.AddClassImports("main.flow", modfile.Import{Name: "text", Path: "fmt"}); err != nil {
 		t.Fatal(err)
 	}
 	if p := project(extended); p == archived || len(p.Import) != 1 {

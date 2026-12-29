@@ -81,23 +81,23 @@ func TestClassInfoErrors(t *testing.T) {
 	}
 }
 
-func TestAddClassImport(t *testing.T) {
+func TestAddClassImports(t *testing.T) {
 	original := xgofront.Config{API: read(t, "pipeline.zip")}
 	cfg := original
 	for _, name := range []string{"text", "bad-name", "_"} {
-		if err := cfg.AddClassImport("unknown.ext", name, "fmt"); err == nil {
+		if err := cfg.AddClassImports("unknown.ext", modfile.Import{Name: name, Path: "fmt"}); err == nil {
 			t.Errorf("accepted alias for unknown project %q", name)
 		}
 	}
-	if err := cfg.AddClassImport("unknown.ext", "", "fmt"); err != nil {
+	if err := cfg.AddClassImports("unknown.ext", modfile.Import{Path: "fmt"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, file := range []string{"main.flow", "Double.job"} {
-		if err := cfg.AddClassImport(file, "text", "fmt"); err != nil {
+		if err := cfg.AddClassImports(file, modfile.Import{Name: "text", Path: "fmt"}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := cfg.AddClassImport("main.flow", "text", "other"); err == nil {
+	if err := cfg.AddClassImports("main.flow", modfile.Import{Name: "text", Path: "other"}); err == nil {
 		t.Fatal("conflicting import")
 	}
 	p, _, err := cfg.ClassInfo("Double.job")
@@ -113,13 +113,39 @@ func TestAddClassImport(t *testing.T) {
 	}
 }
 
+func TestClassImportBatch(t *testing.T) {
+	c := xgofront.Config{API: read(t, "pipeline.zip"), Declarations: map[string]string{
+		"example.org/a": "package a", "example.org/b": "package b",
+	}}
+	a := modfile.Import{Path: "example.org/a"}
+	b := modfile.Import{Name: "a", Path: "example.org/b"}
+	if err := c.AddClassImports("main.flow", a, b); err == nil {
+		t.Fatal("accepted conflicting imports")
+	}
+	p, _, err := c.ClassInfo("Work.job")
+	if err != nil || p == nil || len(p.Import) != 0 {
+		t.Fatal("partial batch", p, err)
+	}
+
+	b.Name = "b"
+	items := []modfile.Import{a, {Path: a.Path, Name: "a"}, b}
+	if err := c.AddClassImports("main.flow", items...); err != nil {
+		t.Fatal(err)
+	}
+	clear(items)
+	p, _, err = c.ClassInfo("Work.job")
+	if err != nil || p == nil || len(p.Import) != 2 || p.Import[0].Path != a.Path || p.Import[1].Path != b.Path {
+		t.Fatal("lost import order or retained the caller's slice", p, err)
+	}
+}
+
 func TestClassImportDeclaredName(t *testing.T) {
 	cfg := xgofront.Config{
 		API:          read(t, "pipeline.zip"),
 		GoxMod:       append(read(t, "workflow/gox.mod"), []byte("\nimport example.org/tools/v2\n")...),
 		Declarations: map[string]string{"example.org/tools/v2": "package tools"},
 	}
-	if err := cfg.AddClassImport("Double.job", "tools", "fmt"); err == nil || !strings.Contains(err.Error(), "tools") {
+	if err := cfg.AddClassImports("Double.job", modfile.Import{Name: "tools", Path: "fmt"}); err == nil || !strings.Contains(err.Error(), "tools") {
 		t.Fatalf("missed gox.mod name: %v", err)
 	}
 	// Archive-only imports acquire a name when the compiler loads them.
@@ -138,11 +164,11 @@ func TestClassImportLookup(t *testing.T) {
 		}
 		return other, ext == other.Ext
 	}}
-	if err := cfg.AddClassImport("main.alias", "text", "fmt"); err != nil {
+	if err := cfg.AddClassImports("main.alias", modfile.Import{Name: "text", Path: "fmt"}); err != nil {
 		t.Fatal(err)
 	}
 	extended := cfg
-	if err := extended.AddClassImport("main.flow", "log", "example.org/log"); err != nil {
+	if err := extended.AddClassImports("main.flow", modfile.Import{Name: "log", Path: "example.org/log"}); err != nil {
 		t.Fatal(err)
 	}
 	if p, _, err := extended.ClassInfo("main.alias"); err != nil || p == nil || len(p.Import) != 2 {
@@ -161,13 +187,13 @@ func TestClassImportLookup(t *testing.T) {
 func TestClassImportNames(t *testing.T) {
 	const a, b = "example.org/v1", "example.org/v2"
 	c := xgofront.Config{API: read(t, "pipeline.zip"), Declarations: map[string]string{a: "// docs\npackage ledger", b: "package ledger"}}
-	if err := c.AddClassImport("main.flow", "", a); err != nil {
+	if err := c.AddClassImports("main.flow", modfile.Import{Path: a}); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.AddClassImport("Work.job", "ledger", a); err != nil {
+	if err := c.AddClassImports("Work.job", modfile.Import{Name: "ledger", Path: a}); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.AddClassImport("main.flow", "", b); err == nil {
+	if err := c.AddClassImports("main.flow", modfile.Import{Path: b}); err == nil {
 		t.Fatal("accepted duplicate package name")
 	}
 	p, _, err := c.ClassInfo("main.flow")
@@ -178,10 +204,14 @@ func TestClassImportNames(t *testing.T) {
 
 func TestClassImportLateConflict(t *testing.T) {
 	cfg := xgofront.Config{API: read(t, "pipeline.zip")}
-	if err := cfg.AddClassImport("main.flow", "", "fmt"); err != nil {
+	imp := modfile.Import{Path: "fmt"}
+	if err := cfg.AddClassImports("main.flow", imp, imp); err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.AddClassImport("Work.job", "fmt", "embed"); err != nil {
+	if p, _, err := cfg.ClassInfo("Work.job"); err != nil || p == nil || len(p.Import) != 1 {
+		t.Fatal("duplicate unresolved import", p, err)
+	}
+	if err := cfg.AddClassImports("Work.job", modfile.Import{Name: "fmt", Path: "embed"}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := cfg.AST(map[string][]byte{"main.flow": []byte("println 1")})

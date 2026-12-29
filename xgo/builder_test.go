@@ -12,6 +12,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/goplus/mod/modfile"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/runtime/bundle"
 	"github.com/joeykchen/ixgo2/xgo"
@@ -190,7 +191,7 @@ func TestPrivateHostOptions(t *testing.T) {
 	register := func(next *xgo.Host) error {
 		seen = next
 		next.Bindings[key] = 1
-		return next.Frontend.AddClassImport("main.flow", "tools", key)
+		return next.Frontend.AddClassImports("main.flow", modfile.Import{Name: "tools", Path: key})
 	}
 	failed := func(next *xgo.Host) error { next.Frontend.API[0] ^= 1; return fs.ErrInvalid }
 	if p, err := h.With(register, failed); p != nil || !errors.Is(err, fs.ErrInvalid) {
