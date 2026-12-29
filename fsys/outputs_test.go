@@ -99,6 +99,17 @@ func TestPrepareBeforeReplacingOutputs(t *testing.T) {
 	if err := os.WriteFile(old.Path, []byte("prior"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	conflict := old
+	conflict.Prepare = func() ([]byte, error) {
+		t.Fatal("ambiguous data supplier called")
+		return nil, nil
+	}
+	if err := WriteOutputs(fresh, conflict); err == nil {
+		t.Fatal("accepted both Data and Prepare")
+	}
+	if _, err := os.Stat(fresh.Path); !os.IsNotExist(err) {
+		t.Fatal("left a reservation", err)
+	}
 	for _, crash := range []bool{false, true} {
 		fresh.Prepare = func() ([]byte, error) {
 			if _, err := os.Stat(fresh.Path); err != nil {

@@ -108,12 +108,13 @@ func WriteOutputs(files ...Output) (err error) {
 				err = errors.Join(err, e)
 			}
 		}
-		if !complete || err != nil {
-			for _, w := range writes {
-				if w.created {
-					if e := os.Remove(w.Name()); e != nil {
-						err = errors.Join(err, e)
-					}
+		if complete && err == nil {
+			return
+		}
+		for _, w := range writes {
+			if w.created {
+				if e := os.Remove(w.Name()); e != nil {
+					err = errors.Join(err, e)
 				}
 			}
 		}
@@ -142,13 +143,12 @@ func WriteOutputs(files ...Output) (err error) {
 		}
 		seen = append(seen, info)
 	}
-	for i, w := range writes {
+	for i := range writes {
+		w := &writes[i]
 		if w.Prepare != nil {
-			data, err := w.Prepare()
-			if err != nil {
+			if w.Data, err = w.Prepare(); err != nil {
 				return err
 			}
-			writes[i].Data = data
 		}
 	}
 	for _, w := range writes {
