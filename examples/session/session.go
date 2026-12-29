@@ -12,18 +12,15 @@ type Session struct {
 	pending  bool
 }
 
-// Open initializes a new set of script globals before publishing any events.
-// The example registers events after initialization succeeds.
+// Open checks for Step before init. A failed bind disables callbacks from init.
 func Open(p *x.Program) (*Session, error) {
-	i, err := p.New()
-	if err != nil {
-		return nil, err
-	}
-	f, err := i.Bind("Step")
-	if err != nil {
-		return nil, err
-	}
-	return &Session{instance: i, step: f}, nil
+	return x.Instantiate(x.Execution{Code: p}, "Step", func(i *x.Instance) (*Session, error) {
+		step, err := i.Bind("Step")
+		if err != nil {
+			return nil, err
+		}
+		return &Session{instance: i, step: step}, nil
+	})
 }
 
 // Advance starts Step or resumes it. The host supplies another time slice

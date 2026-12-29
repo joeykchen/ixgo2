@@ -51,6 +51,32 @@ func TestObjectIsolation(t *testing.T) {
 	}
 }
 
+func TestFailedAttach(t *testing.T) {
+	var saved func(int) int
+	cleaned := 0
+	p, err := compiler.Compile("invoice.go", `package main
+func save(func(int) int)
+func visit(func())
+func init(){ save(func(n int) int { return n }) }
+func Attach(any){ visit(func(){ select{} }) }
+func Bill(int){}`, ixgo2.Bindings{
+		"save":  func(cb func(int) int) { saved = cb },
+		"visit": func(cb func()) { defer func() { cleaned++ }(); cb() },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bill, err := open(p, new(customer)); bill != nil || err != ixgo2.ErrWouldBlock {
+		t.Fatal(bill, err)
+	}
+	if cleaned != 1 {
+		t.Errorf("host cleanups = %d, want 1", cleaned)
+	}
+	if saved == nil || saved(42) != 0 {
+		t.Fatal("expected a disabled callback after failed Attach")
+	}
+}
+
 // BenchmarkInvoiceStartup measures the first bill for a new customer.
 // Model a larger script library with quote functions this host never calls.
 func BenchmarkInvoiceStartup(b *testing.B) {
