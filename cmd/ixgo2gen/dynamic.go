@@ -108,19 +108,22 @@ func newClassExport(pkg *types.Package, root, base string, hooks *classHooks) (*
 	return c, nil
 }
 
+// Method inference and public helpers must agree on which members are
+// already provided by an embedded framework base.
+func nativeMember(pkg *types.Package, base, name string) types.Object {
+	if t := pkg.Scope().Lookup(base); t != nil {
+		member, _, _ := types.LookupFieldOrMethod(t.Type(), true, nil, name)
+		return member
+	}
+	return nil
+}
+
 // Infer only structural requirements the embedded framework does not
 // already satisfy. Frameworks using optional type assertions have no such
 // requirements and use the complete XGo protocol.
 func (c *classExport) inferHooks(pkg *types.Package, work *types.Interface, item types.Type) error {
 	h := &c.hooks
 	str := types.Typ[types.String]
-	native := func(base, name string) types.Object {
-		if t := pkg.Scope().Lookup(base); t != nil {
-			member, _, _ := types.LookupFieldOrMethod(t.Type(), true, nil, name)
-			return member
-		}
-		return nil
-	}
 	for _, rule := range []struct {
 		iface           *types.Interface
 		base, suffix    string
@@ -143,7 +146,7 @@ func (c *classExport) inferHooks(pkg *types.Package, work *types.Interface, item
 			if sig.Variadic() || !tupleMatches(sig.Params(), rule.params...) || !tupleMatches(sig.Results(), rule.results...) {
 				continue
 			}
-			if fn, ok := native(rule.base, m.Name()).(*types.Func); ok && types.Identical(fn.Type(), sig) {
+			if fn, ok := nativeMember(pkg, rule.base, m.Name()).(*types.Func); ok && types.Identical(fn.Type(), sig) {
 				continue
 			}
 			if h.Prefix != "" && h.Prefix != prefix {
@@ -156,16 +159,16 @@ func (c *classExport) inferHooks(pkg *types.Package, work *types.Interface, item
 	optional := h.Prefix == ""
 	if optional {
 		h.Prefix = "XGo"
-		h.Name = native(c.base, "XGoClassName") == nil
-		h.Clone = native(c.base, "XGoCloneMain") == nil
+		h.Name = nativeMember(pkg, c.base, "XGoClassName") == nil
+		h.Clone = nativeMember(pkg, c.base, "XGoCloneMain") == nil
 	}
 	if optional || h.Fields() {
-		h.ProjectField = h.ProjectField || native(c.root, h.Prefix+"FieldPtr") == nil
-		h.WorkField = h.WorkField || native(c.base, h.Prefix+"FieldPtr") == nil
+		h.ProjectField = h.ProjectField || nativeMember(pkg, c.root, h.Prefix+"FieldPtr") == nil
+		h.WorkField = h.WorkField || nativeMember(pkg, c.base, h.Prefix+"FieldPtr") == nil
 	}
 	if optional || h.Groups() {
-		h.GroupClass = h.GroupClass || native(c.root, h.Prefix+"GroupClass") == nil
-		h.SetGroup = h.SetGroup || native(c.root, h.Prefix+"SetGroup") == nil
+		h.GroupClass = h.GroupClass || nativeMember(pkg, c.root, h.Prefix+"GroupClass") == nil
+		h.SetGroup = h.SetGroup || nativeMember(pkg, c.root, h.Prefix+"SetGroup") == nil
 	}
 	return nil
 }
@@ -231,14 +234,10 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 	}
 	// Keep the embedded type and its promoted API available to the launcher.
 	method := func(base, name string) string {
-		typ := pkg.Scope().Lookup(base).Type()
-		for {
-			member, _, _ := types.LookupFieldOrMethod(typ, true, nil, name)
-			if name != base && member == nil {
-				return name
-			}
+		for name == base || nativeMember(pkg, base, name) != nil {
 			name += "_"
 		}
+		return name
 	}
 	var source bytes.Buffer
 	err := dynamicSource.Execute(&source, struct {
