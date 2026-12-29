@@ -37,17 +37,24 @@ if lib.OS != runtime.GOOS || len(array) != len(lib.OS) { panic("target mismatch"
 			run(t, p)
 			data := ixgotest.Marshal(t, p)
 			checkMain(t)(h.Options.LoadBytecode(data, nil))
+			checkMain(t)((xgo.Host{Frontend: cfg}).LoadBytecode(data))
 			// A host without a target inherits the tree or image platform.
 			checkMain(t)((xgo.Host{}).CompileAST(src))
 			checkMain(t)((xgo.Host{}).LoadBytecode(data))
 			other := compiler.Target{GOOS: "linux", GOARCH: "arm64"}
-			for _, changed := range []xgo.Host{
-				{Options: compiler.Options{Target: other}},
-				{Frontend: xgofront.Config{Target: other}},
-				{Frontend: xgofront.Config{Target: other}, Options: h.Options},
-				{Frontend: xgofront.Config{Target: target}, Options: compiler.Options{Target: other}},
-				{Options: compiler.Options{Target: compiler.Target{GOOS: "js"}}},
+			var unset compiler.Target
+			for _, tc := range []struct {
+				frontend, options compiler.Target
+				want              string
+			}{
+				{unset, other, "script target"},
+				{other, unset, "script target"},
+				{other, target, "conflicting targets"},
+				{target, other, "conflicting targets"},
+				{unset, compiler.Target{GOOS: "js"}, "unsupported target"},
 			} {
+				var changed xgo.Host
+				changed.Frontend.Target, changed.Options.Target = tc.frontend, tc.options
 				changed.OnSource = func(*xgofront.Source, *types.Info) error {
 					t.Error("incompatible tree reached OnSource")
 					return nil
@@ -55,8 +62,8 @@ if lib.OS != runtime.GOOS || len(array) != len(lib.OS) { panic("target mismatch"
 				if _, err := changed.CompileAST(src); err == nil || !strings.Contains(err.Error(), "target") {
 					t.Fatalf("accepted inconsistent target: %v", err)
 				}
-				if p, err := changed.LoadBytecode(data); p != nil || err == nil || !strings.Contains(err.Error(), "target") {
-					t.Errorf("image %v, frontend %v, options %v: %v", target, changed.Frontend.Target, changed.Options.Target, err)
+				if p, err := changed.LoadBytecode(data); p != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Errorf("image %v, frontend %v, options %v: got %v, want %q", target, tc.frontend, tc.options, err, tc.want)
 				}
 			}
 			return nil
