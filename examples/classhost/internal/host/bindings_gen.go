@@ -24,7 +24,7 @@ func WithExtensions(specs ...xgo.ExtensionSpec) xgo.Option {
 }
 
 // ProjectExtensions selects the same extensions for compilation and publication.
-func ProjectExtensions(extensions ...xgo.ProjectExtension) (xgo.Option, []ixgo2.ExtensionSpec, error) {
+func ProjectExtensions(extensions ...xgo.ProjectExtension) ([]xgo.Option, []ixgo2.ExtensionSpec, error) {
 	return xgo.ProjectExtensions(ProjectFile, extensions...)
 }
 

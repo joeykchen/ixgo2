@@ -76,7 +76,7 @@ func %[1]s(specs ...%[2]s.ExtensionSpec) %[2]s.Option {
 	if g.split() {
 		fmt.Fprintf(&file.wrappers, `
 // %[1]s selects the same extensions for compilation and publication.
-func %[1]s(extensions ...%[2]s.ProjectExtension) (%[2]s.Option, []ixgo2.ExtensionSpec, error) {
+func %[1]s(extensions ...%[2]s.ProjectExtension) ([]%[2]s.Option, []ixgo2.ExtensionSpec, error) {
     return %[2]s.ProjectExtensions(%[3]s,extensions...)
 }
 `, g.hostHelper("ProjectExtensions"), host, project)
