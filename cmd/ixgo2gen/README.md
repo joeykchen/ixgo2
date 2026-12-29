@@ -717,7 +717,9 @@ An explicit script main retains its own startup logic. See the
   the native bases do not supply are considered. The
   [job queue](../../examples/classhost/) declares `JobClassName`,
   `JobCloneMain`, `JobGroupClass` and `JobSetGroup` and needs no flags
-  or field accessor. Either group method enables the pair.
+  or field accessor. Either group method enables the pair. Inferred pairs
+  leave an existing native method in place on each receiver. Explicit
+  `-classhooks` generates the entire selected set, including overrides.
 - If the launcher leaves all hooks optional, the generator emits the
   complete `XGo` set. When mixing required and optional hooks, pass
   `-classhooks` to specify the complete set you need. Conflicting

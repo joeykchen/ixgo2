@@ -226,8 +226,8 @@ func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBin
 	}
 	fields := &xgo.ClassFields{
 		Named:       make(map[string]xgo.ClassField),
-		SkipScalars: !c.hooks.Fields,
-		SkipGroups:  !c.hooks.Groups,
+		SkipScalars: !c.hooks.Fields(),
+		SkipGroups:  !c.hooks.Groups(),
 	}
 	// Export interface fields as live views, e.g. a service the framework
 	// installs only when it starts. The handle remains the owner.
@@ -269,7 +269,7 @@ func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBin
 		// Cloning a named value may need a copy method even if the host
 		// does not expose live fields.
 		var field xgo.ClassField
-		if c.hooks.Fields {
+		if c.hooks.Fields() {
 			obj.Watch = true
 			field.Pointer = "XgoPtr"
 		}
@@ -291,7 +291,7 @@ func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBin
 		}
 		group.Objects[name] = obj
 	}
-	if c.hooks.Fields || c.hooks.Groups || len(fields.Named) != 0 {
+	if c.hooks.Fields() || c.hooks.Groups() || len(fields.Named) != 0 {
 		l.Fields = fields
 	}
 	if group.Unwrap != "" {

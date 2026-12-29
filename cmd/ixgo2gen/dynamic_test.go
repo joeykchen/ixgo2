@@ -174,6 +174,56 @@ func XGot_Plan_Main(p Project, jobs ...Task)
 	}
 }
 
+func TestInferredHooksKeepNativeMethods(t *testing.T) {
+	const framework = `package jobs
+type Plan struct{}
+type Base struct{}
+type Task interface { Main(); JobFieldPtr(string) any }
+type Project interface {
+	MainEntry()
+	JobGroupClass(string) string
+	JobSetGroup(string, []Task)
+	JobFieldPtr(string) any
+}
+func XGot_Plan_Main(p Project, jobs ...Task)
+`
+	for _, tc := range []struct{ base, sig, generated string }{
+		{"Plan", "JobFieldPtr(string) any", "func (p *Plan) JobFieldPtr("},
+		{"Base", "JobFieldPtr(string) any", "func (w *Task) JobFieldPtr("},
+		{"Plan", "JobGroupClass(string) string", "func (p *Plan) JobGroupClass("},
+		{"Plan", "JobSetGroup(string, []Task)", "func (p *Plan) JobSetGroup("},
+	} {
+		t.Run(tc.generated, func(t *testing.T) {
+			pkg := checkPackage(t, "example.org/jobs", framework+"func (*"+tc.base+") "+tc.sig+"\n", nil)
+			auto, err := generateDynamic(pkg, "classes", "Plan", "Base", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			rejectSource(t, string(auto), tc.generated)
+			explicit, err := generateDynamic(pkg, "classes", "Plan", "Base", "Job:groups,fields")
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantSource(t, string(explicit), tc.generated)
+		})
+	}
+
+	pkg := checkPackage(t, "example.org/jobs", `package jobs
+type Plan struct{}
+type Base struct{}
+type Task interface{Main()}
+func (*Base) XGoClassName() string
+func (*Plan) XGoFieldPtr(string) any
+func XGot_Plan_Main(p any, jobs ...Task)
+`, nil)
+	src, err := generateDynamic(pkg, "classes", "Plan", "Base", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rejectSource(t, string(src), "XGoClassName(", "func (p *Plan) XGoFieldPtr(")
+	wantSource(t, string(src), "XGoCloneMain(", "func (w *Task) XGoFieldPtr(", "XGoSetGroup(")
+}
+
 func TestClassHelperNames(t *testing.T) {
 	for _, name := range []string{"BindGroup", "Lookup", "Register", "Model", "Instance", "Peer", "New"} {
 		pkg := checkPackage(t, "example.org/jobs", fmt.Sprintf(`package jobs

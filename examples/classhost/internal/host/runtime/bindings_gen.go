@@ -88,7 +88,7 @@ var ixgenContracts = [...]struct {
 	name     string
 	revision uint64
 }{
-	{"github.com/joeykchen/ixgo2/examples/classhost/jobs.XGot_Plan_Main", 0x089ecbd091bf66da}, {"github.com/joeykchen/ixgo2/examples/classhost/jobs.XgoLaunch", 0x0fdcc1f08e4d61b0}, {"github.com/joeykchen/ixgo2/examples/classhost/jobs.XgoMakeWork", 0xb997df47b21267ae},
+	{"github.com/joeykchen/ixgo2/examples/classhost/jobs.XGot_Plan_Main", 0x01e0b308d796cd81}, {"github.com/joeykchen/ixgo2/examples/classhost/jobs.XgoLaunch", 0x0fdcc1f08e4d61b0}, {"github.com/joeykchen/ixgo2/examples/classhost/jobs.XgoMakeWork", 0xb997df47b21267ae},
 	{"github.com/joeykchen/ixgo2/examples/classhost/jobs.XgoNew", 0x728a5352a7feb1fd}, {"github.com/joeykchen/ixgo2/examples/classhost/jobs.XgoTaskBaseRecord", 0x6232beba7b8b52ad},
 }
 

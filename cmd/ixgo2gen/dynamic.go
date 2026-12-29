@@ -21,17 +21,23 @@ import (
 // Class hooks are structural interfaces consumed by a native framework.
 // A prefix by itself preserves the original, complete set of hooks.
 type classHooks struct {
-	Prefix                      string
-	Name, Fields, Clone, Groups bool
+	Prefix                  string
+	Name, Clone             bool
+	ProjectField, WorkField bool
+	GroupClass, SetGroup    bool
 }
+
+func (h classHooks) Fields() bool { return h.ProjectField || h.WorkField }
+func (h classHooks) Groups() bool { return h.GroupClass || h.SetGroup }
 
 func allClassHooks(prefix string) *classHooks {
-	return &classHooks{Prefix: prefix, Name: true, Fields: true, Clone: true, Groups: true}
+	return &classHooks{Prefix: prefix, Name: true, Clone: true, ProjectField: true, WorkField: true, GroupClass: true, SetGroup: true}
 }
 
-// Every hook set has a distinct contract, including all and none.
+// The mount contract distinguishes a generated method from a promoted one.
 func (h classHooks) mountContract() string {
-	return fmt.Sprintf("func(any,...any) %s name=%t fields=%t clone=%t groups=%t", h.Prefix, h.Name, h.Fields, h.Clone, h.Groups)
+	return fmt.Sprintf("func(any,...any) %s name=%t fields=%t/%t clone=%t groups=%t/%t",
+		h.Prefix, h.Name, h.ProjectField, h.WorkField, h.Clone, h.GroupClass, h.SetGroup)
 }
 
 // A nil selection lets a non-class host use the regular discovery path.
@@ -51,16 +57,21 @@ func parseClassHooks(option string) (*classHooks, error) {
 		return allClassHooks(prefix), nil
 	}
 	h := &classHooks{Prefix: prefix}
-	choices := map[string]*bool{"name": &h.Name, "fields": &h.Fields, "clone": &h.Clone, "groups": &h.Groups}
+	choices := map[string][]*bool{
+		"name": {&h.Name}, "clone": {&h.Clone},
+		"fields": {&h.ProjectField, &h.WorkField}, "groups": {&h.GroupClass, &h.SetGroup},
+	}
 	for key := range strings.SplitSeq(list, ",") {
 		enabled := choices[key]
 		if enabled == nil {
 			return nil, fmt.Errorf("-classhooks: expected name, fields, clone or groups, got %q", key)
 		}
-		if *enabled {
+		if *enabled[0] {
 			return nil, fmt.Errorf("-classhooks: duplicate %q", key)
 		}
-		*enabled = true
+		for _, flag := range enabled {
+			*flag = true
+		}
 	}
 	return h, nil
 }
@@ -110,6 +121,13 @@ func newClassExport(pkg *types.Package, root, base string, hooks *classHooks) (*
 func (c *classExport) inferHooks(pkg *types.Package, work *types.Interface, item types.Type) error {
 	h := &c.hooks
 	str := types.Typ[types.String]
+	native := func(base, name string) types.Object {
+		if t := pkg.Scope().Lookup(base); t != nil {
+			member, _, _ := types.LookupFieldOrMethod(t.Type(), true, nil, name)
+			return member
+		}
+		return nil
+	}
 	for _, rule := range []struct {
 		iface           *types.Interface
 		base, suffix    string
@@ -118,10 +136,10 @@ func (c *classExport) inferHooks(pkg *types.Package, work *types.Interface, item
 	}{
 		{work, c.base, "ClassName", &h.Name, nil, []types.Type{str}},
 		{work, c.base, "CloneMain", &h.Clone, []types.Type{item}, nil},
-		{work, c.base, "FieldPtr", &h.Fields, []types.Type{str}, []types.Type{anyType}},
-		{c.project, c.root, "FieldPtr", &h.Fields, []types.Type{str}, []types.Type{anyType}},
-		{c.project, c.root, "GroupClass", &h.Groups, []types.Type{str}, []types.Type{str}},
-		{c.project, c.root, "SetGroup", &h.Groups, []types.Type{str, types.NewSlice(item)}, nil},
+		{work, c.base, "FieldPtr", &h.WorkField, []types.Type{str}, []types.Type{anyType}},
+		{c.project, c.root, "FieldPtr", &h.ProjectField, []types.Type{str}, []types.Type{anyType}},
+		{c.project, c.root, "GroupClass", &h.GroupClass, []types.Type{str}, []types.Type{str}},
+		{c.project, c.root, "SetGroup", &h.SetGroup, []types.Type{str, types.NewSlice(item)}, nil},
 	} {
 		for m := range rule.iface.Methods() {
 			prefix, ok := strings.CutSuffix(m.Name(), rule.suffix)
@@ -132,11 +150,8 @@ func (c *classExport) inferHooks(pkg *types.Package, work *types.Interface, item
 			if sig.Variadic() || !tupleMatches(sig.Params(), rule.params...) || !tupleMatches(sig.Results(), rule.results...) {
 				continue
 			}
-			if typ := pkg.Scope().Lookup(rule.base); typ != nil {
-				native, _, _ := types.LookupFieldOrMethod(typ.Type(), true, nil, m.Name())
-				if fn, ok := native.(*types.Func); ok && types.Identical(fn.Type(), sig) {
-					continue
-				}
+			if fn, ok := native(rule.base, m.Name()).(*types.Func); ok && types.Identical(fn.Type(), sig) {
+				continue
 			}
 			if h.Prefix != "" && h.Prefix != prefix {
 				return fmt.Errorf("dynamic: conflicting class hook prefixes %q and %q, specify -classhooks", h.Prefix, prefix)
@@ -144,8 +159,20 @@ func (c *classExport) inferHooks(pkg *types.Package, work *types.Interface, item
 			h.Prefix, *rule.enable = prefix, true
 		}
 	}
-	if h.Prefix == "" {
-		c.hooks = *allClassHooks("XGo")
+	// Fill optional companions only if doing so preserves the native API.
+	optional := h.Prefix == ""
+	if optional {
+		h.Prefix = "XGo"
+		h.Name = native(c.base, "XGoClassName") == nil
+		h.Clone = native(c.base, "XGoCloneMain") == nil
+	}
+	if optional || h.Fields() {
+		h.ProjectField = h.ProjectField || native(c.root, h.Prefix+"FieldPtr") == nil
+		h.WorkField = h.WorkField || native(c.base, h.Prefix+"FieldPtr") == nil
+	}
+	if optional || h.Groups() {
+		h.GroupClass = h.GroupClass || native(c.root, h.Prefix+"GroupClass") == nil
+		h.SetGroup = h.SetGroup || native(c.root, h.Prefix+"SetGroup") == nil
 	}
 	return nil
 }
@@ -344,7 +371,7 @@ func (p *{{.Root}}) {{.NewWork}}(class string) *{{.Work}} {return &{{.Work}}{ {{
 func (p *{{.Root}}) Main(){framework.{{.Entry}}(p,p.order...)}
 func (p *{{.Root}}) MainEntry(){dynamic.Run(p.data)}
 func (w *{{.Work}}) Main(){dynamic.Run(w.data)}
-{{if or .Hooks.Clone .Hooks.Groups}}
+{{if or .Hooks.Clone .Hooks.SetGroup}}
 func (p *{{.Root}}) accepts(w *{{.Work}}, class string) bool {
     if p==nil || w==nil || w.{{.Root}}!=p || w.class!=class {return false}
     original:=p.originals[class]
@@ -361,15 +388,15 @@ func (p *{{.Root}}) accepts(w *{{.Work}}, class string) bool {
     if parent:=src.data; parent!=nil && parent.Fork(w) { w.Main() }
 }
 
-{{end}}{{if .Hooks.Fields}}func (p *{{.Root}}) {{.Hooks.Prefix}}FieldPtr(name string)any{
+{{end}}{{if .Hooks.ProjectField}}func (p *{{.Root}}) {{.Hooks.Prefix}}FieldPtr(name string)any{
     if w:=p.originals[name];w!=nil{return w}
     return dynamic.FieldPtr(p.data,name)
 }
-func (w *{{.Work}}) {{.Hooks.Prefix}}FieldPtr(name string)any{return dynamic.FieldPtr(w.data,name)}
+{{end}}{{if .Hooks.WorkField}}func (w *{{.Work}}) {{.Hooks.Prefix}}FieldPtr(name string)any{return dynamic.FieldPtr(w.data,name)}
 
 {{end}}{{if .Hooks.Groups}}func (p *{{.Root}}) {{.Group}}(name string)[]*{{.Work}} {return p.groups.Items(name)}
-func (p *{{.Root}}) {{.Hooks.Prefix}}GroupClass(name string)string{return p.groups.Class(name)}
-func (p *{{.Root}}) {{.Hooks.Prefix}}SetGroup(name string,values []{{.Native}}){
+{{end}}{{if .Hooks.GroupClass}}func (p *{{.Root}}) {{.Hooks.Prefix}}GroupClass(name string)string{return p.groups.Class(name)}
+{{end}}{{if .Hooks.SetGroup}}func (p *{{.Root}}) {{.Hooks.Prefix}}SetGroup(name string,values []{{.Native}}){
     dynamic.Replace(&p.groups,name,values,p.accepts,func(w *{{.Work}}){w.data=nil})
 }
 
