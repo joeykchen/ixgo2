@@ -19,11 +19,11 @@ When it calls `invoice.Credit`, the generated adapter reads that handle
 through `XgoNative()` and uses [bookOf](main.go) to find the customer's
 actual ledger. Billing six hours at the package rate prints `42`.
 
-[The test](main_test.go) publishes just the two names the host binds, `Attach`
-and `Bill`. It loads the image once with fresh bindings. Two customers share
-that linked program and two share the compiled program. Each call to
-`open` creates a new instance and attaches a separate customer. Interleaved
-bills verify that each credit reaches its own ledger.
+[The test](main_test.go) publishes just `Attach` and `Bill`. Two customers
+share the compiled program and two share the reloaded image. Each `open`
+uses `Instantiate` to create a fresh instance and binds `Bill` for reuse.
+If `Attach` suspends, `CallOnce` cancels it and `Instantiate` disables
+the instance's callbacks.
 
 The benchmark models a library with 128 unused quote functions. It compares
 loading the full image, loading the selected image and reusing the linked

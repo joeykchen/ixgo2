@@ -73,13 +73,29 @@ func Step() int {
 }
 
 func TestStartupFailure(t *testing.T) {
-	p, err := compiler.Compile("game.go", `package main
-func init(){panic("failed")}
-func Step(){}`, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s, err := session.Open(p); s != nil || err == nil {
-		t.Fatal(s, err)
+	for _, tc := range []struct {
+		entry      string
+		registered bool
+	}{
+		{"", false},
+		{`func init(){panic("failed")}; func Step(){}`, true},
+		{`type State struct{ N int }; func Step() State { return State{42} }`, true},
+	} {
+		var saved func(int) int
+		p, err := compiler.Compile("game.go", `package main
+func save(func(int) int)
+func init(){ save(func(n int) int { return n }) }
+`+tc.entry, x.Bindings{"save": func(cb func(int) int) { saved = cb }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s, err := session.Open(p); s != nil || err == nil {
+			t.Fatal(tc.entry, s, err)
+		}
+		if registered := saved != nil; registered != tc.registered {
+			t.Errorf("callback registered = %t for %q, want %t", registered, tc.entry, tc.registered)
+		} else if registered && saved(42) != 0 {
+			t.Errorf("callback still active after failed Open with %q", tc.entry)
+		}
 	}
 }

@@ -29,18 +29,12 @@ func Bill(hours int)   { invoice.Credit(ledger.Cost(hours, ledger.HourlyRate)) }
 `
 
 func open(p *ixgo2.Program, owner *customer) (*ixgo2.Func, error) {
-	i, err := p.New()
-	if err != nil {
-		return nil, err
-	}
-	attach, err := i.Bind("Attach")
-	if err != nil {
-		return nil, err
-	}
-	if _, err := attach.Call(ixgo2.Any(owner)); err != nil {
-		return nil, err
-	}
-	return i.Bind("Bill")
+	return ixgo2.Instantiate(ixgo2.Execution{Code: p}, "Bill", func(i *ixgo2.Instance) (*ixgo2.Func, error) {
+		if _, err := i.CallOnce("Attach", ixgo2.Any(owner)); err != nil {
+			return nil, err
+		}
+		return i.Bind("Bill")
+	})
 }
 
 func main() {
