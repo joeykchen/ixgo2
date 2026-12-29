@@ -124,19 +124,20 @@ func nativeMember(pkg *types.Package, base, name string) types.Object {
 func (c *classExport) inferHooks(pkg *types.Package, work *types.Interface, item types.Type) error {
 	h := &c.hooks
 	str := types.Typ[types.String]
-	for _, rule := range []struct {
-		iface           *types.Interface
-		base, suffix    string
-		enable          *bool
-		params, results []types.Type
+	rules := [...]struct {
+		iface             *types.Interface
+		base, suffix      string
+		enable, companion *bool
+		params, results   []types.Type
 	}{
-		{work, c.base, "ClassName", &h.Name, nil, []types.Type{str}},
-		{work, c.base, "CloneMain", &h.Clone, []types.Type{item}, nil},
-		{work, c.base, "FieldPtr", &h.WorkField, []types.Type{str}, []types.Type{anyType}},
-		{c.project, c.root, "FieldPtr", &h.ProjectField, []types.Type{str}, []types.Type{anyType}},
-		{c.project, c.root, "GroupClass", &h.GroupClass, []types.Type{str}, []types.Type{str}},
-		{c.project, c.root, "SetGroup", &h.SetGroup, []types.Type{str, types.NewSlice(item)}, nil},
-	} {
+		{work, c.base, "ClassName", &h.Name, nil, nil, []types.Type{str}},
+		{work, c.base, "CloneMain", &h.Clone, nil, []types.Type{item}, nil},
+		{work, c.base, "FieldPtr", &h.WorkField, &h.ProjectField, []types.Type{str}, []types.Type{anyType}},
+		{c.project, c.root, "FieldPtr", &h.ProjectField, &h.WorkField, []types.Type{str}, []types.Type{anyType}},
+		{c.project, c.root, "GroupClass", &h.GroupClass, &h.SetGroup, []types.Type{str}, []types.Type{str}},
+		{c.project, c.root, "SetGroup", &h.SetGroup, &h.GroupClass, []types.Type{str, types.NewSlice(item)}, nil},
+	}
+	for _, rule := range rules {
 		for m := range rule.iface.Methods() {
 			prefix, ok := strings.CutSuffix(m.Name(), rule.suffix)
 			if !ok || !token.IsExported(prefix) {
@@ -155,20 +156,15 @@ func (c *classExport) inferHooks(pkg *types.Package, work *types.Interface, item
 			h.Prefix, *rule.enable = prefix, true
 		}
 	}
-	// Fill optional companions only if doing so preserves the native API.
+	// With no required hooks, offer the default protocol. Otherwise fill
+	// just the companions of required methods. Keep native members intact.
 	optional := h.Prefix == ""
-	if optional {
-		h.Prefix = "XGo"
-		h.Name = nativeMember(pkg, c.base, "XGoClassName") == nil
-		h.Clone = nativeMember(pkg, c.base, "XGoCloneMain") == nil
-	}
-	if optional || h.Fields() {
-		h.ProjectField = h.ProjectField || nativeMember(pkg, c.root, h.Prefix+"FieldPtr") == nil
-		h.WorkField = h.WorkField || nativeMember(pkg, c.base, h.Prefix+"FieldPtr") == nil
-	}
-	if optional || h.Groups() {
-		h.GroupClass = h.GroupClass || nativeMember(pkg, c.root, h.Prefix+"GroupClass") == nil
-		h.SetGroup = h.SetGroup || nativeMember(pkg, c.root, h.Prefix+"SetGroup") == nil
+	h.Prefix = cmp.Or(h.Prefix, "XGo")
+	for _, rule := range rules {
+		needed := optional || rule.companion != nil && *rule.companion
+		if needed && !*rule.enable {
+			*rule.enable = nativeMember(pkg, rule.base, h.Prefix+rule.suffix) == nil
+		}
 	}
 	return nil
 }
