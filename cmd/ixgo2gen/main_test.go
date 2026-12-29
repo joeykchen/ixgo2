@@ -248,6 +248,12 @@ func TestParentHostPackage(t *testing.T) {
 	if err := cmd(".."); err != nil {
 		t.Fatal(err)
 	}
+	want := filepath.Join(dir, "app", "gox.mod") + ": dynamic classes require exactly one project with a base class and one work base"
+	for _, args := range [][]string{{"-classhooks=Job"}, {"-runtime", "-classhooks=-"}, {"-classpkg=classes"}} {
+		if err := cmd(args...); err == nil || err.Error() != want {
+			t.Errorf("host %v: got %v, want %s", args, err, want)
+		}
+	}
 	if err := cmd("-check", "-o", ".", "-dir", "..", "-goos", "js", "-goarch", "wasm", "example.org/lib"); err != nil {
 		t.Fatal(err)
 	}
