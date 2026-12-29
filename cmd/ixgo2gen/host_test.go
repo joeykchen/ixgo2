@@ -554,6 +554,57 @@ func TestCopy(t *testing.T) {
 	})
 }
 
+func TestHostConflictingHookPrefixes(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "ixgo2gen.exe")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build ixgo2gen: %v\n%s", err, out)
+	}
+	files := map[string]string{
+		"go.mod":  "module example.org/app\ngo 1.26.0\n",
+		"gox.mod": "xgo 1.8.0\nproject main.plan Plan example.org/app/jobs\nclass -embed *.task TaskBase\n",
+		"jobs/jobs.go": `package jobs
+const XGoPackage = true
+func Version() string { return "1" }
+type Plan struct{}
+type TaskBase struct{}
+type Task interface { Main(); JobClassName() string }
+type Project interface { MainEntry(); AppGroupClass(string) string }
+`,
+		"jobs/entry.go":                "package jobs\nfunc XGot_Plan_Main(p Project, tasks ...Task) {}\n",
+		"host/api.zip":                 "previous archive",
+		"host/bindings_gen.go":         "package host\n",
+		"host/runtime/bindings_gen.go": "package runtime\n",
+		"host/dynjobs/classes_gen.go":  "package dynjobs\n",
+	}
+	t.Chdir(testModule(t, files))
+	t.Setenv("GOFILE", "")
+	t.Setenv("IXGO2GEN_CHECK", "")
+	for _, args := range [][]string{{"host", "-o", "host"}, {"host", "-o", "host", "-runtime"}} {
+		out, err := exec.Command(bin, args...).CombinedOutput()
+		exit, ok := err.(*exec.ExitError)
+		if !ok || exit.ExitCode() != 1 || !bytes.Contains(out, []byte(`conflicting class hook prefixes "Job" and "App"`)) {
+			t.Errorf("ixgo2gen %v: expected a hook conflict, got %v\n%s", args, err, out)
+		}
+		for name, want := range files {
+			if got, err := os.ReadFile(name); err != nil || string(got) != want {
+				t.Errorf("ixgo2gen %v changed %s: %v", args, name, err)
+			}
+		}
+	}
+	// Without a class launcher the same framework can still export Version.
+	if err := os.Remove("jobs/entry.go"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(bin, "host", "-o", "plain").CombinedOutput(); err != nil {
+		t.Fatalf("plain host: %v\n%s", err, out)
+	}
+	src, err := os.ReadFile("plain/bindings_gen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(src), "jobs.Version", `[]string{"main"}`)
+}
+
 func TestClassEntryFailurePreservesHost(t *testing.T) {
 	const library = `package jobs
 const XGoPackage = true

@@ -75,10 +75,10 @@ func (m *manifest) discoverClasses(mod *modfile.File, out, dir string, hooks *cl
 		return err
 	}
 	c, err := newClassExport(pkg, p.Class, p.Works[0].Class, hooks)
+	if c == nil && dir == "" && hooks == nil {
+		return nil
+	}
 	if err != nil {
-		if dir == "" && hooks == nil {
-			return nil
-		}
 		return err
 	}
 	if dir == "" {

@@ -72,6 +72,8 @@ func parseClassHooks(option string) (*classHooks, error) {
 // XGo's variadic project entry supplies the public work interface. The
 // class directive in gox.mod supplies its concrete embedded base instead.
 // An empty name denotes the anonymous interface{ Main() } protocol.
+// A nil export means the launcher did not match. Once matched, hook
+// inference errors must reach the host even in automatic discovery.
 func newClassExport(pkg *types.Package, root, base string, hooks *classHooks) (*classExport, error) {
 	name := "XGot_" + root + "_Main"
 	fn, ok := pkg.Scope().Lookup(name).(*types.Func)
@@ -100,11 +102,10 @@ func newClassExport(pkg *types.Package, root, base string, hooks *classHooks) (*
 		}
 		c.work, c.wrapper = typ, typ
 	}
-	if hooks != nil {
-		c.hooks = *hooks
-	} else if err := c.inferHooks(pkg, iface, work); err != nil {
-		return nil, err
+	if hooks == nil {
+		return c, c.inferHooks(pkg, iface, work)
 	}
+	c.hooks = *hooks
 	return c, nil
 }
 
