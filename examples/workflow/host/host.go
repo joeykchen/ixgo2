@@ -9,7 +9,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"testing/fstest"
 
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/xgo"
@@ -79,8 +78,8 @@ func (h Host) Compile(files map[string][]byte) (*ixgo2.Program, error) {
 			return ixgo2.Int(fn(c.Arg(0).Int()))
 		})
 	}
-	pkg := fstest.MapFS{"pipeline.go": &fstest.MapFile{Data: []byte(src.String())}}
-	front := xgofront.Config{GoxMod: declarations, Package: "main", SourceDirs: map[string]fs.FS{pipeline: pkg}}
+	bindings[pipeline] = ixgo2.SourcePackage{"pipeline.go": src.String()}
+	front := xgofront.Config{GoxMod: declarations, Package: "main"}
 	return (xgo.Host{Frontend: front, Bindings: bindings}).Compile(files)
 }
 
