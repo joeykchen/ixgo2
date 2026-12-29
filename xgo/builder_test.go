@@ -72,6 +72,39 @@ func TestBuilderEditor(t *testing.T) {
 	}
 }
 
+func TestEditorCheckOnReuse(t *testing.T) {
+	var checks, options, wraps int
+	b := xgo.Builder[int]{
+		NewHost: func() xgo.Host { return xgo.Host{} },
+		Check: func(files map[string][]byte) error {
+			checks++
+			if len(files["asset"]) == 0 {
+				return fs.ErrInvalid
+			}
+			return nil
+		},
+		Wrap: func(*ixgo2.Program) int { wraps++; return wraps },
+	}
+	editor := b.NewEditor(func(*xgo.Host) error { options++; return nil })
+	files := map[string][]byte{"main.xgo": []byte("println 42")}
+	edit := func(asset string, match bool, want int, wantErr error) {
+		t.Helper()
+		files["asset"] = []byte(asset)
+		before := checks
+		if editor.Matches(files) != match || checks != before {
+			t.Fatalf("want source match %t without running Check", match)
+		}
+		p, err := editor.Compile(files)
+		if p != want || err != wantErr || checks != before+1 || options != wraps {
+			t.Fatalf("program %d, error %v, checks %d, options %d, wraps %d", p, err, checks-before, options, wraps)
+		}
+	}
+	edit("old", false, 1, nil)
+	edit("new", true, 1, nil)
+	edit("", true, 0, fs.ErrInvalid)
+	edit("old", false, 2, nil)
+}
+
 func TestBuilderRelease(t *testing.T) {
 	h, _ := workflow(t)
 	b := xgo.Builder[*ixgo2.Program]{NewHost: func() xgo.Host { return h }, Wrap: func(p *ixgo2.Program) *ixgo2.Program { return p }}
