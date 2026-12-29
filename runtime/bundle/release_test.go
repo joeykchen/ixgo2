@@ -48,6 +48,26 @@ func TestRelease(t *testing.T) {
 		bundle.ManifestFile: {Data: raw},
 		"forms/a":           {Data: form},
 	}
+	unwrapped := l.Clone()
+	unwrapped.Wrap = nil
+	calls := 0
+	unwrapped.Registrations = []func(ixgo2.Bindings){func(ixgo2.Bindings) { calls++ }}
+	checkInvalid := func(p *ixgo2.Program, err error) {
+		t.Helper()
+		if p != nil || err != fs.ErrInvalid || calls != 0 {
+			t.Errorf("invalid player ran %d registrations, result %v, error %v", calls, p, err)
+		}
+	}
+	checkInvalid(unwrapped.LoadBytecode(image.Data))
+	checkInvalid(unwrapped.Load(image.Data, raw))
+	checkInvalid(unwrapped.Open(files))
+	checkInvalid(unwrapped.OpenProject(fstest.MapFS{}, func(fs.FS) (*ixgo2.Program, error) { t.Error("opened sources"); return code, nil }))
+	input := map[string][]byte{bundle.BytecodeFile: image.Data, bundle.ManifestFile: raw}
+	checkInvalid(unwrapped.LoadFiles(input, ""))
+	if len(input) != 2 {
+		t.Fatal("consumed files")
+	}
+
 	player := l.Clone()
 	l.Entries[0], l.ExtraPaths[0] = "other", "other"
 	l.Spec.RequiredTools[0], l.Spec.Resources.Root = "other", "other"

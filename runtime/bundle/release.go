@@ -89,7 +89,8 @@ func (s Spec) validate(m Release, host ixgo2.Host, dir fs.FS) error {
 }
 
 // Loader links trusted releases without running init. Wrap adapts a linked
-// program to the host's public type. Configure all fields before use.
+// program to the host's public type. All read operations require Wrap.
+// A publisher only uses Host and Spec.
 type Loader[T any] struct {
 	ixgo2.Host
 	Spec Spec
@@ -112,14 +113,15 @@ func (l Loader[T]) wrap(code *ixgo2.Program, err error) (T, error) {
 	if err != nil {
 		return zero, err
 	}
-	if l.Wrap == nil {
-		return zero, fs.ErrInvalid
-	}
 	return l.Wrap(code), nil
 }
 
 // LoadBytecode accepts a standalone image in the current format.
 func (l Loader[T]) LoadBytecode(data []byte) (T, error) {
+	if l.Wrap == nil {
+		var zero T
+		return zero, fs.ErrInvalid
+	}
 	return l.wrap(l.Host.LoadBytecode(data))
 }
 
@@ -131,6 +133,9 @@ func (l Loader[T]) Load(data, sidecar []byte) (T, error) {
 
 func (l Loader[T]) load(dir fs.FS, data, sidecar []byte) (T, error) {
 	var zero T
+	if l.Wrap == nil {
+		return zero, fs.ErrInvalid
+	}
 	var m Release
 	if err := json.Unmarshal(sidecar, &m); err != nil {
 		return zero, fmt.Errorf("%s: %w", ManifestFile, err)
@@ -141,16 +146,25 @@ func (l Loader[T]) load(dir fs.FS, data, sidecar []byte) (T, error) {
 	return l.wrap(l.Host.Load(data, m.Image))
 }
 
+// An unset Load makes Reader reject the configuration before filesystem
+// access or a possible source fallback.
+func (l Loader[T]) reader() Reader[T] {
+	if l.Wrap == nil {
+		return Reader[T]{}
+	}
+	return Reader[T]{Load: l.load}
+}
+
 // Open requires the image, sidecar and complete resource set.
 func (l Loader[T]) Open(dir fs.FS) (T, error) {
-	r := Reader[T]{Load: l.load}
-	return r.Open(dir, BytecodeFile, ManifestFile)
+	return l.reader().Open(dir, BytecodeFile, ManifestFile)
 }
 
 // OpenProject also accepts a standalone image. It calls source, if supplied,
 // only when neither the image nor the sidecar exists.
 func (l Loader[T]) OpenProject(dir fs.FS, source func(fs.FS) (T, error)) (T, error) {
-	r := Reader[T]{Load: l.load, LoadBytecode: l.LoadBytecode, OpenSource: source}
+	r := l.reader()
+	r.LoadBytecode, r.OpenSource = l.LoadBytecode, source
 	return r.Open(dir, BytecodeFile, ManifestFile)
 }
 
@@ -160,6 +174,9 @@ func (l Loader[T]) OpenProject(dir fs.FS, source func(fs.FS) (T, error)) (T, err
 // As with Load, the caller verifies external resources.
 func (l Loader[T]) LoadFiles(files map[string][]byte, pin string) (T, error) {
 	var zero T
+	if l.Wrap == nil {
+		return zero, fs.ErrInvalid
+	}
 	data, ok := files[BytecodeFile]
 	if !ok {
 		return zero, fmt.Errorf("bundle: project requires %s", BytecodeFile)

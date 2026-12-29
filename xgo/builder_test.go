@@ -135,6 +135,28 @@ func TestWriteIndependentPlayers(t *testing.T) {
 	}
 }
 
+func TestBuilderWithoutWrap(t *testing.T) {
+	created := 0
+	b := &xgo.Builder[int]{NewHost: func() xgo.Host { created++; return xgo.Host{} }}
+	src := fstest.MapFS{"main.xgo": {Data: []byte("n := 42; _ = n")}}
+	if _, err := b.Open(src); err == nil {
+		t.Fatal("Open requires Wrap")
+	}
+	if _, err := b.Compile(nil); err == nil {
+		t.Fatal("Compile requires Wrap")
+	}
+	if _, err := b.NewEditor().Compile(nil); err == nil || created != 0 {
+		t.Fatal(created, err)
+	}
+	if _, err := b.ReadFiles(src); err != nil {
+		t.Fatal(err)
+	}
+	l := bundle.Loader[bool]{Host: ixgo2.Host{Entries: []string{"main"}}, Spec: bundle.Spec{Name: "task"}}
+	if _, err := xgo.Write(b, src, l, xgo.ReleaseDir(t.TempDir())); err != nil || created != 1 {
+		t.Fatal(created, err)
+	}
+}
+
 func TestBuilderConcurrentOptions(t *testing.T) {
 	var created atomic.Int32
 	b := xgo.Builder[*ixgo2.Program]{
