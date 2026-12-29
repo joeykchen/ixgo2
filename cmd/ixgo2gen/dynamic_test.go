@@ -254,7 +254,7 @@ func XGot_Plan_Main(p any, jobs ...%s)
 func TestNativeStorageNames(t *testing.T) {
 	for _, pair := range [][2]string{
 		{"Data", "Class"}, {"Class", "Data"}, {"Jobs", "Base"},
-		{"Original", "Base"}, {"NewWork", "Base"}, {"Group", "Base"},
+		{"Original", "Base"}, {"NewWork", "Base"}, {"Group", "Base"}, {"Plan", "Owner"},
 	} {
 		root, base := pair[0], pair[1]
 		pkg := checkPackage(t, "example.org/jobs", fmt.Sprintf(`package jobs
@@ -270,7 +270,10 @@ func XGot_%[1]s_Main(p interface{ MainEntry() }, jobs ...Job)
 	pkg := checkPackage(t, "example.org/jobs", `package jobs
 type Plan struct{}
 type Base struct{}
-type Job interface{ Main() }
+type Job interface{ Main(); Plan() int; Owner() int }
+func (*Base) Plan() int
+func (*Base) Owner() int
+func (*Base) Owner_() int
 func (*Plan) Original() int
 func (*Plan) NewWork() int
 func (*Plan) Group() int
@@ -280,7 +283,7 @@ func XGot_Plan_Main(p interface{ Original() int; NewWork() int; Group() int }, j
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantSource(t, string(src), "Original_(", "NewWork_(", "Group_(")
+	wantSource(t, string(src), "Original_(", "NewWork_(", "Group_(", "Owner__() *Plan")
 }
 
 func TestClassHookContractOrder(t *testing.T) {

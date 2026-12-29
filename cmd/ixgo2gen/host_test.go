@@ -837,7 +837,7 @@ func TestProject(t *testing.T) {
     if planner.Starts != 0 { t.Fatal("factory launched the project") }
 ` + before + `
     p.Main()
-    if planner.Starts != 1 || p.Count != 6 || batch.Units != 10 || batch.Plan != p {
+    if planner.Starts != 1 || p.Count != 6 || batch.Units != 10 || batch.Owner() != p {
         t.Fatal("native entry did not run both classes", planner.Starts, p.Count, batch.Units)
     }
 ` + after + `

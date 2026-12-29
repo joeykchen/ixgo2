@@ -72,6 +72,10 @@ func TestCloneOwnership(t *testing.T) {
 	a, b := start(), start()
 	parent := a.Original("Batch")
 	member := a.NewWork("Batch")
+	copyOfParent := *parent
+	if parent.Owner() != a || member.Owner() != a || copyOfParent.Owner() != a {
+		t.Fatal("work item lost its owner")
+	}
 	a.JobSetGroup("Queue", []jobs.Task{member})
 	member.Main()
 	for _, tc := range []struct {
@@ -80,6 +84,7 @@ func TestCloneOwnership(t *testing.T) {
 	}{
 		{"self", parent, parent},
 		{"other project", b.NewWork("Batch"), parent},
+		{"copy from other project", b.NewWork("Batch"), &copyOfParent},
 		{"other class", a.NewWork("Other"), parent},
 		{"original", parent, member},
 		{"group member", member, parent},

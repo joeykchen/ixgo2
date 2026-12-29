@@ -230,11 +230,11 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 		native = "interface{Main()}"
 	}
 	// Keep the embedded type and its promoted API available to the launcher.
-	project := pkg.Scope().Lookup(root).Type()
-	method := func(name string) string {
+	method := func(base, name string) string {
+		typ := pkg.Scope().Lookup(base).Type()
 		for {
-			member, _, _ := types.LookupFieldOrMethod(project, true, nil, name)
-			if name != root && member == nil {
+			member, _, _ := types.LookupFieldOrMethod(typ, true, nil, name)
+			if name != base && member == nil {
 				return name
 			}
 			name += "_"
@@ -243,13 +243,14 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 	var source bytes.Buffer
 	err := dynamicSource.Execute(&source, struct {
 		Package, Path, Root, Work, Base, Native, Entry string
-		Model, New, Original, NewWork, Group           string
+		Model, New, Original, NewWork, Group, Owner    string
 		Hooks                                          classHooks
 	}{
 		Package: target, Path: strconv.Quote(pkg.Path()), Root: root, Work: name,
 		Base: work, Native: native, Entry: c.entryFunc, Hooks: c.hooks,
 		Model: c.helperName("Model"), New: c.helperName("New"),
-		Original: method("Original"), NewWork: method("NewWork"), Group: method("Group"),
+		Original: method(root, "Original"), NewWork: method(root, "NewWork"),
+		Group: method(root, "Group"), Owner: method(work, "Owner"),
 	})
 	if err != nil {
 		return nil, err
@@ -337,7 +338,7 @@ type {{.Root}} struct {
 // {{.Work}} is a native work class with per-instance script storage.
 type {{.Work}} struct {
     framework.{{.Base}}
-    {{.Root}} *{{.Root}}
+    owner *{{.Root}}
     class string
     data dynamic.Instance
 }
@@ -358,7 +359,10 @@ func (p *{{.Root}}) {{.Original}}(name string) *{{.Work}} {return p.originals[na
 
 // {{.NewWork}} creates a native work object for cloning or group membership.
 // It has no script state until attached by the corresponding hook.
-func (p *{{.Root}}) {{.NewWork}}(class string) *{{.Work}} {return &{{.Work}}{ {{.Root}}:p,class:class}}
+func (p *{{.Root}}) {{.NewWork}}(class string) *{{.Work}} {return &{{.Work}}{owner:p,class:class}}
+
+// {{.Owner}} returns the project that created this work object.
+func (w *{{.Work}}) {{.Owner}}() *{{.Root}} {return w.owner}
 
 // Main enters the native framework.
 func (p *{{.Root}}) Main(){framework.{{.Entry}}(p,p.order...)}
@@ -366,7 +370,7 @@ func (p *{{.Root}}) MainEntry(){dynamic.Run(p.data)}
 func (w *{{.Work}}) Main(){dynamic.Run(w.data)}
 {{if or .Hooks.Clone .Hooks.SetGroup}}
 func (p *{{.Root}}) accepts(w *{{.Work}}, class string) bool {
-    if p==nil || w==nil || w.{{.Root}}!=p || w.class!=class {return false}
+    if p==nil || w==nil || w.owner!=p || w.class!=class {return false}
     original:=p.originals[class]
     return original!=nil && original!=w
 }
@@ -374,7 +378,7 @@ func (p *{{.Root}}) accepts(w *{{.Work}}, class string) bool {
 {{if .Hooks.Name}}func (w *{{.Work}}) {{.Hooks.Prefix}}ClassName() string {return w.class}
 {{end}}{{if .Hooks.Clone}}func (w *{{.Work}}) {{.Hooks.Prefix}}CloneMain(source {{.Native}}) {
     src,_:=source.(*{{.Work}})
-    if src==nil || src==w || !src.{{.Root}}.accepts(w,src.class){{if .Hooks.Groups}} || src.{{.Root}}.groups.Contains(w){{end}} {
+    if src==nil || src==w || !src.owner.accepts(w,src.class){{if .Hooks.Groups}} || src.owner.groups.Contains(w){{end}} {
         panic("dynamic: invalid clone parent or target")
     }
     w.data=nil
