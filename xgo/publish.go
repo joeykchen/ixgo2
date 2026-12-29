@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -65,10 +66,23 @@ type Outputs struct {
 	Tools                 map[string]string
 }
 
+// ReleaseDir selects the standard image and sidecar read by Loader.Open.
+// Pass an existing directory. Use Outputs directly for other layouts.
+func ReleaseDir(dir string) Outputs {
+	if dir == "" {
+		return Outputs{}
+	}
+	return Outputs{
+		Image:    filepath.Join(dir, bundle.BytecodeFile),
+		Manifest: filepath.Join(dir, bundle.ManifestFile),
+	}
+}
+
 // Write compiles the project once and checks it against the player's host.
 // It validates the selected inputs, resource digests and output paths before
 // writing any files. The result is the sidecar SHA-256, or "" for a bare image.
-func Write[T any](b *Builder[T], dir fs.FS, player bundle.Loader[T], out Outputs, opts ...Option) (string, error) {
+// Build and playback can use different program types. Neither Wrap runs here.
+func Write[T, P any](b *Builder[T], dir fs.FS, player bundle.Loader[P], out Outputs, opts ...Option) (string, error) {
 	if dir == nil || out.Image == "" {
 		return "", fs.ErrInvalid
 	}

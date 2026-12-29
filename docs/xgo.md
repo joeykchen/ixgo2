@@ -91,16 +91,15 @@ return app.RunSession()
 spec := bundle.Spec{Name: "queue"}
 loader := spec.Loader(player.NewHost())
 
-// 离线构建端
-pin, err := xgo.Write(host.NewBuilder(), src, loader, xgo.Outputs{
-    Image: filepath.Join(dest, bundle.BytecodeFile),
-    Manifest: filepath.Join(dest, bundle.ManifestFile),
-})
+// 离线构建端，dest 是已有的输出目录
+pin, err := xgo.Write(host.NewBuilder(), src, loader, xgo.ReleaseDir(dest))
 if err != nil { return err }
 
 // 播放端只需要 player 和 bundle
 app, err := loader.Open(os.DirFS(dest))
 ```
+
+`xgo.ReleaseDir(dest)` 使用默认文件名 `program.ixb` 和 `program.ixb.json`。自定义路径、只写镜像或需要执行计划时，传入 `xgo.Outputs`。构建端和播放器可以使用不同的程序类型。`Write` 不会调用两端的 `Wrap`。
 
 `xgo.Write` 与 `xgo.Publish` 按播放器目标平台选择源码，源码宿主和播放器显式指定不同目标时会报错。`xgo.Write` 会链接最终字节，记录源码钩子运行之前选中的文件和 API 归档的 SHA-256，并返回清单摘要 `pin`。只需要内存镜像时用 `xgo.Publish(builder, src, player.NewHost(), opts...)`，可直接访问 `Data`、`Manifest`、`Linked` 和两项输入摘要。两条路径都不执行脚本初始化。附带资源时两端约定相同的 `spec.Resources = &bundle.Resources{Root: "forms"}`，调用方负责把资源复制到发布目录。
 

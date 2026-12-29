@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"go/types"
 	"io/fs"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
 
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/runtime/bundle"
 	"github.com/joeykchen/ixgo2/xgo"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
@@ -103,6 +105,32 @@ func TestBuilderRelease(t *testing.T) {
 	checkMain(t)(b.Open(files, opt))
 	if failed, err := xgo.Publish(&b, files, target); err == nil || failed.Linked != nil || failed.Data != nil || failed.SourceSHA256 != "" || failed.APISHA256 != "" {
 		t.Fatal("leaked build tags or returned fingerprints on error", input, err)
+	}
+}
+
+func TestWriteIndependentPlayers(t *testing.T) {
+	src := fstest.MapFS{"main.xgo": {Data: []byte("n := 42; _ = n")}}
+	b := &xgo.Builder[string]{
+		NewHost: func() xgo.Host { return xgo.Host{} },
+		Wrap:    func(*ixgo2.Program) string { t.Fatal("publisher wrapped the source program"); return "" },
+	}
+	wraps := 0
+	player := bundle.Loader[*ixgo2.Program]{
+		Host: ixgo2.Host{Entries: []string{"main"}},
+		Spec: bundle.Spec{Name: "task"},
+		Wrap: func(p *ixgo2.Program) *ixgo2.Program { wraps++; return p },
+	}
+	dir := t.TempDir()
+	if _, err := xgo.Write(b, src, player, xgo.ReleaseDir("")); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatal("missing output directory", err)
+	}
+	pin, err := xgo.Write(b, src, player, xgo.ReleaseDir(dir))
+	if err != nil || !bundle.ValidSHA256(pin) || wraps != 0 {
+		t.Fatal(pin, wraps, err)
+	}
+	checkMain(t)(player.Open(os.DirFS(dir)))
+	if wraps != 1 {
+		t.Fatal("the player should wrap the linked program once")
 	}
 }
 
