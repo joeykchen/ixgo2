@@ -212,6 +212,10 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 	if !validPackageName(target) || target == "main" {
 		return nil, fmt.Errorf("dynamic: invalid target %q", target)
 	}
+	// The generated binding table keys each native resolver by base name.
+	if root == work {
+		return nil, fmt.Errorf("dynamic: project and work classes need distinct bases, both use %s.%s", pkg.Path(), root)
+	}
 	for _, class := range []string{root, work} {
 		typ, ok := pkg.Scope().Lookup(class).(*types.TypeName)
 		if !ok || !typ.Exported() {

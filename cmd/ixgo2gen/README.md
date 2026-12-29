@@ -599,7 +599,7 @@ project main.plan Plan example.org/host/planner
 class -embed *.task TaskBase
 ```
 
-The native package exports the two base structs and a launcher such as
+The native package exports two distinct base structs and a launcher such as
 `XGot_Plan_Main(p interface{ MainEntry() }, jobs ...Task)`. The work
 parameter can also use `...interface{ Main() }`. Generate in a separate
 host package. In addition to the archive and bindings, the tool writes
