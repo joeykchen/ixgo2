@@ -78,13 +78,14 @@ when callbacks must stop on return.
 work class, select both halves of each `ext -runtime` package once.
 
 ```go
-opt, extensions, err := host.ProjectExtensions(ledger.Extension(), units.Extension().As("metrics"))
+opts, extensions, err := host.ProjectExtensions(ledger.Extension(), units.Extension().As("metrics"))
 if err != nil { return err }
-pub, err := xgo.Publish(host.NewBuilder(), dir, player.NewHost(extensions...), opt)
+pub, err := xgo.Publish(host.NewBuilder(), dir, player.NewHost(extensions...), opts...)
 ```
 
-The option checks the entire list before committing the class imports and
-bindings. A standalone player only needs the extensions' runtime packages,
+With no extensions, both lists are empty and the builder reuses its base host.
+Otherwise one option installs the whole batch atomically. A standalone player
+only needs the extensions' runtime packages,
 for example `player.NewHost(ledgerRuntime.ExtensionSpec(), unitsRuntime.ExtensionSpec())`.
 The publisher shares its immutable base bindings. Registration callbacks see a
 private copy. Existing resolvers and factories keep their names when

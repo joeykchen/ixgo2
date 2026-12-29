@@ -121,12 +121,12 @@ app, err := loader.Open(os.DirFS(dest))
 
 在生成的宿主中，用 `host.WithExtensions(ledger.ExtensionSpec(), units.ExtensionSpec().As("metrics"))` 同时安装一组扩展。类项目会自动给项目和工作类添加隐式导入。包路径、绑定或别名冲突会取消本次注册。手写宿主可调用 `h.RegisterExtensions(specs...)`，或用 `h.With(xgo.WithExtensions("main.flow", specs...))` 获取带隐式导入的副本。
 
-发布时，`-runtime` 生成的扩展包同时提供编译和播放所需的适配器。用同一份列表配置两端。
+发布时，`-runtime` 生成的扩展包同时提供编译和播放所需的适配器。用同一份列表配置两端。列表为空时返回的两组参数都为空，构建器复用默认宿主。传入多个扩展时，一个编译选项负责整批注册。
 
 ```go
-opt, extensions, err := host.ProjectExtensions(ledger.Extension(), units.Extension().As("metrics"))
+opts, extensions, err := host.ProjectExtensions(ledger.Extension(), units.Extension().As("metrics"))
 if err != nil { return err }
-pub, err := xgo.Publish(host.NewBuilder(), dir, player.NewHost(extensions...), opt)
+pub, err := xgo.Publish(host.NewBuilder(), dir, player.NewHost(extensions...), opts...)
 if err != nil { return err }
 return save(pub.Data, pub.Manifest)
 ```

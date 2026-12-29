@@ -21,7 +21,7 @@ func DeclarationName(source string) string {
 	if source == "" {
 		return ""
 	}
-	f, err := parser.ParseFile(token.NewFileSet(), "", source, parser.PackageClauseOnly)
+	f, err := parser.ParseFile(token.NewFileSet(), "", source, parser.PackageClauseOnly|parser.SkipObjectResolution)
 	if err != nil {
 		return ""
 	}

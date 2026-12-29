@@ -51,18 +51,17 @@ func TestExtensionBatch(t *testing.T) {
 }
 
 func TestEmptyExtensions(t *testing.T) {
-	opt, specs, err := xgo.ProjectExtensions("main.flow")
-	if err != nil || len(specs) != 0 {
-		t.Fatal(specs, err)
+	opts, specs, err := xgo.ProjectExtensions("main.flow")
+	if err != nil || len(opts) != 0 || len(specs) != 0 {
+		t.Fatalf("empty selection returned %d options, %d specs, %v", len(opts), len(specs), err)
 	}
-	for _, apply := range []xgo.Option{opt, xgo.WithExtensions("main.flow")} {
-		h := &xgo.Host{}
-		if err := apply(h); err != nil || h.Bindings != nil || h.Frontend.Declarations != nil {
-			t.Fatal("empty option changed the host", err)
-		}
-		if err := apply(nil); err == nil {
-			t.Fatal("accepted a nil host")
-		}
+	h := &xgo.Host{}
+	apply := xgo.WithExtensions("main.flow")
+	if err := apply(h); err != nil || h.Bindings != nil || h.Frontend.Declarations != nil {
+		t.Fatal("empty option changed the host", err)
+	}
+	if err := apply(nil); err == nil {
+		t.Fatal("accepted a nil host")
 	}
 }
 
@@ -74,12 +73,12 @@ func TestProjectExtensions(t *testing.T) {
 	}
 	a, b := pair("example.org/one/v2"), pair("example.org/two")
 	request := []xgo.ProjectExtension{a, b.As("other")}
-	opt, player, err := xgo.ProjectExtensions("main.flow", request...)
+	opts, player, err := xgo.ProjectExtensions("main.flow", request...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	clear(request)
-	if len(player) != 2 || player[0].PackagePath != a.Source.PackagePath || player[1].PackagePath != b.Source.PackagePath {
+	if len(opts) != 1 || len(player) != 2 || player[0].PackagePath != a.Source.PackagePath || player[1].PackagePath != b.Source.PackagePath {
 		t.Fatal("inconsistent extension order", player)
 	}
 	target := ixgo2.Host{}
@@ -88,7 +87,7 @@ func TestProjectExtensions(t *testing.T) {
 		t.Fatal(err)
 	}
 	clear(player)
-	h, err := base.With(opt)
+	h, err := base.With(opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,26 +96,36 @@ func TestProjectExtensions(t *testing.T) {
 	if _, err := h.Run(map[string][]byte{"main.flow": []byte("record lib.Double(10)+other.Double(11)")}); err != nil || got != 42 {
 		t.Fatal(got, err)
 	}
+	// A single package can conflict with a previous batch's implicit name.
+	third := pair("example.org/three")
+	third.Source.Bindings = func() ixgo2.Bindings { t.Fatal("created conflicting bindings"); return nil }
+	single, _, err := xgo.ProjectExtensions("main.flow", third)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.With(single...); err == nil || !strings.Contains(err.Error(), "lib") {
+		t.Fatal("accepted a second lib import", err)
+	}
 	mismatch := b.As("other")
 	mismatch.Runtime.PackagePath = "example.org/three"
 	for _, bad := range []xgo.ProjectExtension{a.As("different"), b, b.As("invalid-name"), b.As("_"), mismatch, {Source: b.Source.As("other")}} {
-		if opt, rt, err := xgo.ProjectExtensions("main.flow", a, bad); err == nil || opt != nil || rt != nil {
+		if opts, rt, err := xgo.ProjectExtensions("main.flow", a, bad); err == nil || opts != nil || rt != nil {
 			t.Fatal("exposed partial extension pair", bad, err)
 		}
 	}
-	if opt, rt, err := xgo.ProjectExtensions("", a.As("lib")); err == nil || opt != nil || rt != nil {
+	if opts, rt, err := xgo.ProjectExtensions("", a.As("lib")); err == nil || opts != nil || rt != nil {
 		t.Fatal("accepted alias without class imports")
 	}
 	// Actual symbols are known only when the option runs. No partial
 	// installation may survive a later native binding conflict.
 	conflict := b.As("other")
 	conflict.Source.Bindings = a.Source.Bindings
-	opt, _, err = xgo.ProjectExtensions("main.flow", a, conflict)
-	if err != nil {
-		t.Fatal(err)
+	opts, _, err = xgo.ProjectExtensions("main.flow", a, conflict)
+	if err != nil || len(opts) != 1 {
+		t.Fatalf("expected one atomic option, got %d, %v", len(opts), err)
 	}
 	next := base
-	if err := opt(&next); err == nil {
+	if err := opts[0](&next); err == nil {
 		t.Fatal("accepted conflicting binding")
 	}
 	project, _, err := next.Frontend.ClassInfo("main.flow")

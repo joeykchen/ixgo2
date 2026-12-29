@@ -41,11 +41,15 @@ func (e ProjectExtension) As(name string) ProjectExtension {
 	return e
 }
 
-// ProjectExtensions derives an atomic source option and the corresponding
-// publication bindings from one list. The results own independent slices.
-// Pairing checks names and implementations before returning either half.
-// Applying the option also checks the selected project's existing bindings.
-func ProjectExtensions(filename string, extensions ...ProjectExtension) (Option, []ixgo2.ExtensionSpec, error) {
+// ProjectExtensions selects matching source options and player extensions.
+// The two lists are independent snapshots of the selection. They retain
+// the supplied callbacks. Pass opts... directly to a builder or publisher.
+// An empty selection reuses its default host. Otherwise a single option
+// installs all class imports and bindings atomically.
+func ProjectExtensions(filename string, extensions ...ProjectExtension) ([]Option, []ixgo2.ExtensionSpec, error) {
+	if len(extensions) == 0 {
+		return nil, nil, nil
+	}
 	source := make([]ExtensionSpec, len(extensions))
 	player := make([]ixgo2.ExtensionSpec, len(extensions))
 	paths, names := make(map[string]bool), make(map[string]bool)
@@ -62,7 +66,9 @@ func ProjectExtensions(filename string, extensions ...ProjectExtension) (Option,
 			return nil, nil, fmt.Errorf("xgo: duplicate extension %q", path)
 		}
 		paths[path] = true
-		if filename != "" {
+		// Only a batch can collide with itself. Applying the option still
+		// checks imports from the selected project.
+		if filename != "" && len(extensions) > 1 {
 			name := s.Alias
 			if name == "" {
 				name = typecheck.DeclarationName(s.Declarations)
@@ -74,7 +80,7 @@ func ProjectExtensions(filename string, extensions ...ProjectExtension) (Option,
 		}
 		source[i], player[i] = s, e.Runtime
 	}
-	return extensionOption(filename, source), player, nil
+	return []Option{extensionOption(filename, source)}, player, nil
 }
 
 func (s ExtensionSpec) check(filename string) error {

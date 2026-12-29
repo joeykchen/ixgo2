@@ -716,9 +716,9 @@ func TestValueReload(t *testing.T) {
     release:=hostrt.NewHost()
     tools:=xgo.ExtensionSpec{PackagePath:"example.org/tools/v2",Declarations:"package tools",Bindings:func()ixgo2.Bindings{return nil}}
     rt:=ixgo2.ExtensionSpec{PackagePath:tools.PackagePath,Bindings:tools.Bindings}
-    opt,exts,err:=ProjectExtensions(xgo.ProjectExtension{Source:tools,Runtime:rt})
+    opts,exts,err:=ProjectExtensions(xgo.ProjectExtension{Source:tools,Runtime:rt})
     if err!=nil {t.Fatal(err)}
-    if _,err:=NewHost().With(opt);err!=nil || len(exts)!=1 || exts[0].PackagePath!=tools.PackagePath {t.Fatal("paired registration",err)}
+    if _,err:=NewHost().With(opts...);err!=nil || len(exts)!=1 || exts[0].PackagePath!=tools.PackagePath {t.Fatal("paired registration",err)}
     pub,err:=ixgo2.Publish(code,release)
     if err!=nil || string(pub.Data)!=string(data) { t.Fatal("published a different image",err) }
     m:=pub.Manifest
