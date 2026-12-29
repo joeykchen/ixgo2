@@ -85,33 +85,36 @@ func Write[T, P any](b *Builder[T], dir fs.FS, player bundle.Loader[P], out Outp
 	if dir == nil || out.Image == "" {
 		return "", fs.ErrInvalid
 	}
-	dir, err := fsys.GuardOutputs(dir, out.Image, out.Plan, out.Manifest)
+	guarded, err := out.guard(dir)
 	if err != nil {
 		return "", err
 	}
-	pub, err := Publish(b, dir, player.Host, opts...)
+	pub, err := Publish(b, guarded, player.Host, opts...)
 	if err != nil {
 		return "", err
-	}
-	var data []byte
-	if out.Manifest != "" {
-		data, err = pub.sidecar(dir, player.Spec, player.Host, out)
-		if err != nil {
-			return "", err
-		}
 	}
 	plan, err := fsys.PlanOutput(out.Plan, pub.Linked, player.Spec.Name)
 	if err != nil {
 		return "", err
 	}
-	err = fsys.WriteOutputs(plan,
-		fsys.Output{Path: out.Image, Data: pub.Data, Mode: 0644},
-		fsys.Output{Path: out.Manifest, Data: data, Mode: 0644},
-	)
-	if err != nil || data == nil {
+	var pin string
+	manifest := fsys.Output{Path: out.Manifest, Mode: 0644, Prepare: func() ([]byte, error) {
+		data, err := pub.sidecar(dir, player.Spec, player.Host, out)
+		if err != nil {
+			return nil, err
+		}
+		pin = fmt.Sprintf("%x", sha256.Sum256(data))
+		return data, nil
+	}}
+	image := fsys.Output{Path: out.Image, Data: pub.Data, Mode: 0644}
+	if err := fsys.WriteOutputs(plan, image, manifest); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
+	return pin, nil
+}
+
+func (out Outputs) guard(dir fs.FS) (fs.FS, error) {
+	return fsys.GuardOutputs(dir, out.Image, out.Plan, out.Manifest)
 }
 
 func (pub Publication) sidecar(dir fs.FS, spec bundle.Spec, host ixgo2.Host, out Outputs) ([]byte, error) {
@@ -132,7 +135,13 @@ func (pub Publication) sidecar(dir fs.FS, spec bundle.Spec, host ixgo2.Host, out
 		m.Extensions[path] = bundle.ModuleVersion(info, path)
 	}
 	if spec.Resources != nil {
-		files, err := spec.Resources.Digests(dir)
+		// The reservations now have identities. Reject a new output that
+		// would change the resource inventory as soon as we wrote it.
+		guarded, err := out.guard(dir)
+		if err != nil {
+			return nil, err
+		}
+		files, err := spec.Resources.Digests(guarded)
 		if err != nil {
 			return nil, err
 		}

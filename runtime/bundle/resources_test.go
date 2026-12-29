@@ -85,3 +85,23 @@ func TestResourceRoot(t *testing.T) {
 		}
 	}
 }
+
+func TestRootInventoryReservesOnlyReleaseFiles(t *testing.T) {
+	dir := fstest.MapFS{
+		bundle.BytecodeFile: {}, bundle.ManifestFile: {},
+		"nested/" + bundle.BytecodeFile: {}, "nested/" + bundle.ManifestFile: {},
+	}
+	var r bundle.Resources
+	got, err := r.Digests(dir)
+	if err != nil || len(got) != 2 || got["nested/"+bundle.BytecodeFile] == "" || got["nested/"+bundle.ManifestFile] == "" {
+		t.Fatal(got, err)
+	}
+	if err := r.Verify(dir, got); err != nil {
+		t.Fatal(err)
+	}
+	for _, reserved := range []string{bundle.BytecodeFile, bundle.ManifestFile} {
+		if r.Validate(map[string]string{reserved: got["nested/"+reserved]}) == nil {
+			t.Fatal("reserved output listed as resource", reserved)
+		}
+	}
+}

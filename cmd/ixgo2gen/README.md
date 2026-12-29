@@ -696,7 +696,10 @@ An explicit script main retains its own startup logic. See the
   Use `p.Original("Batch")` to look up a typed original. An unknown name
   returns nil. `p.NewWork(name)` creates a native object in the same project
   for a clone or a new group member. Its script state is attached by the
-  clone or group hook. The original index and script storage stay private.
+  clone or group hook. Clone from a parent of the same class in the same
+  project. An original or a group member can be a parent, never a target.
+  The hook panics on invalid ownership before changing script state.
+  The original index and script storage stay private.
   If the project already provides `Original`, `NewWork` or `Group`, the
   generator appends underscores to the helper to preserve the native API.
 
@@ -714,7 +717,9 @@ An explicit script main retains its own startup logic. See the
   the native bases do not supply are considered. The
   [job queue](../../examples/classhost/) declares `JobClassName`,
   `JobCloneMain`, `JobGroupClass` and `JobSetGroup` and needs no flags
-  or field accessor. Either group method enables the pair.
+  or field accessor. Either group method enables the pair. Inferred pairs
+  leave an existing native method in place on each receiver. Explicit
+  `-classhooks` generates the entire selected set, including overrides.
 - If the launcher leaves all hooks optional, the generator emits the
   complete `XGo` set. When mixing required and optional hooks, pass
   `-classhooks` to specify the complete set you need. Conflicting

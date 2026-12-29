@@ -46,13 +46,26 @@ func (p *Plan) Original(name string) *Task { return p.originals[name] }
 func (p *Plan) NewWork(class string) *Task { return &Task{Plan: p, class: class} }
 
 // Main enters the native framework.
-func (p *Plan) Main()                { framework.XGot_Plan_Main(p, p.order...) }
-func (p *Plan) MainEntry()           { dynamic.Run(p.data) }
-func (w *Task) Main()                { dynamic.Run(w.data) }
+func (p *Plan) Main()      { framework.XGot_Plan_Main(p, p.order...) }
+func (p *Plan) MainEntry() { dynamic.Run(p.data) }
+func (w *Task) Main()      { dynamic.Run(w.data) }
+
+func (p *Plan) accepts(w *Task, class string) bool {
+	if p == nil || w == nil || w.Plan != p || w.class != class {
+		return false
+	}
+	original := p.originals[class]
+	return original != nil && original != w
+}
+
 func (w *Task) JobClassName() string { return w.class }
 func (w *Task) JobCloneMain(source framework.Task) {
+	src, _ := source.(*Task)
+	if src == nil || src == w || !src.Plan.accepts(w, src.class) || src.Plan.groups.Contains(w) {
+		panic("dynamic: invalid clone parent or target")
+	}
 	w.data = nil
-	if parent := source.(*Task).data; parent != nil && parent.Fork(w) {
+	if parent := src.data; parent != nil && parent.Fork(w) {
 		w.Main()
 	}
 }
@@ -60,9 +73,7 @@ func (w *Task) JobCloneMain(source framework.Task) {
 func (p *Plan) Group(name string) []*Task        { return p.groups.Items(name) }
 func (p *Plan) JobGroupClass(name string) string { return p.groups.Class(name) }
 func (p *Plan) JobSetGroup(name string, values []framework.Task) {
-	dynamic.Replace(&p.groups, name, values, func(w *Task, class string) bool {
-		return w.Plan == p && w.class == class && w != p.originals[class]
-	}, func(w *Task) { w.data = nil })
+	dynamic.Replace(&p.groups, name, values, p.accepts, func(w *Task) { w.data = nil })
 }
 
 // Model connects the native project and its work classes to the script.

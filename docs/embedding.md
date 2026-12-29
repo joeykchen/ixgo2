@@ -372,7 +372,7 @@ program, err := reader.Open(dir, "report.ixb", "manifest.json")
 
 若外部已验证资源，使用 `loader.Load(image, sidecar)` 或 `loader.LoadFiles(files, pin)`。后者成功时从文件表移走镜像与清单。非空 `pin` 要求清单的 SHA-256 小写十六进制摘要一致，空值允许独立镜像。摘要只检测文件是否一致，发布来源仍需可信。详见 [XGo 构建示例](xgo.md)。
 
-用 `r := bundle.Resources{Root: "templates", SkipHidden: true}` 选择资源目录，发布端调用 `r.Digests(dir)`，加载端调用 `r.Verify(dir, digests)`。只在外部已核对文件内容时使用 `r.Validate(digests)`，它只检查路径和摘要格式。清单格式、宿主身份和信任来源由应用决定。
+用 `r := bundle.Resources{Root: "templates", SkipHidden: true}` 选择资源目录。根目录的 `program.ixb` 和 `program.ixb.json` 不计入资源，子目录里的同名文件仍然校验。发布端调用 `r.Digests(dir)`，加载端调用 `r.Verify(dir, digests)`。只在外部已核对文件内容时使用 `r.Validate(digests)`，它只检查路径和摘要格式。清单格式、宿主身份和信任来源由应用决定。
 
 每次链接都按扩展列表的顺序装配绑定。即使扩展没有提供包指纹，同一路径在列表中也只允许出现一次。`host.Clone()` 独立复制配置。要获得可编辑的选项与绑定表，用 `options, bindings, err := host.Snapshot()`，它会应用扩展并报告冲突。
 

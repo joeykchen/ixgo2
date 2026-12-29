@@ -16,7 +16,8 @@ import (
 
 // Resources selects regular files in a directory relative to the project.
 // Names in the inventory include the directory prefix. The zero value
-// selects the whole project. A missing directory has an empty inventory.
+// selects the whole project apart from the two standard release files
+// at its root. A missing directory has an empty inventory.
 // Symlinks are skipped. As with fs.WalkDir, supply a trusted filesystem.
 type Resources struct {
 	Root       string
@@ -61,7 +62,7 @@ func (r Resources) Validate(files map[string]string) error {
 				return fmt.Errorf("bundle: resource %q outside %q", name, root)
 			}
 		}
-		if !fs.ValidPath(relative) || relative == "." || !ValidSHA256(digest) ||
+		if releaseFile(name) || !fs.ValidPath(relative) || relative == "." || !ValidSHA256(digest) ||
 			r.SkipHidden && (strings.HasPrefix(relative, ".") || strings.Contains(relative, "/.")) {
 			return fmt.Errorf("bundle: invalid resource %q", name)
 		}
@@ -94,6 +95,8 @@ func (r Resources) Verify(dir fs.FS, files map[string]string) error {
 	return errors.New("bundle: resource inventory mismatch")
 }
 
+func releaseFile(name string) bool { return name == BytecodeFile || name == ManifestFile }
+
 func (r Resources) walk(dir fs.FS, visit func(string, string) error) error {
 	root := cmp.Or(r.Root, ".")
 	if dir == nil || !fs.ValidPath(root) {
@@ -122,7 +125,7 @@ func (r Resources) walk(dir fs.FS, visit func(string, string) error) error {
 			}
 			return nil
 		}
-		if !d.Type().IsRegular() {
+		if releaseFile(name) || !d.Type().IsRegular() {
 			return nil
 		}
 		f, err := dir.Open(name)

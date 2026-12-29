@@ -121,7 +121,13 @@ func TestGroupMembership(t *testing.T) {
 	if resets != 2 || publications != 2 || !slices.Equal(groups.Items("Ready"), []*job{a}) || !slices.Equal(groups.Items("Done"), []*job{b}) {
 		t.Fatal("validation changed a live group")
 	}
+	if !groups.Contains(a) || !groups.Contains(b) {
+		t.Fatal("lost membership after rejected change")
+	}
 	apply("Ready")
+	if groups.Contains(a) || !groups.Contains(b) {
+		t.Fatal("did not release exactly the removed item")
+	}
 	apply("Done", b, a)
 	apply("Done", a, b)
 	if !slices.Equal(groups.Items("Done"), []*job{a, b}) {
@@ -161,6 +167,9 @@ func TestGroupPublication(t *testing.T) {
 		func() { apply("Done", b) },
 	} {
 		onPublish = func([]*job) {
+			if !groups.Contains(a) || !groups.Contains(b) {
+				t.Fatal("replacement left a live item unprotected")
+			}
 			if groups.Items("Ready")[0] != a {
 				t.Fatal("replacement visible before publication")
 			}
@@ -210,6 +219,9 @@ func TestGroupReplacementAfterPanic(t *testing.T) {
 	}()
 	if !slices.Equal(groups.Items("Ready"), []*job{a, b}) || !slices.Equal(groups.Items("Done"), []*job{d}) {
 		t.Fatal("rollback crossed the group boundary")
+	}
+	if groups.Contains(c) || !groups.Contains(d) {
+		t.Fatal("rollback did not preserve the nested membership")
 	}
 	apply("Done", d, c)
 	apply("Ready")
