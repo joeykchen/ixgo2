@@ -2,6 +2,7 @@
 package main
 
 import (
+	"embed"
 	"fmt"
 	"log"
 
@@ -14,12 +15,8 @@ import (
 
 //go:generate go run ../../cmd/ixgo2gen host -runtime -o internal/host -classpkg internal/classes
 
-func compile() (ixgo2.Execution, error) {
-	return host.NewBuilder().Compile(map[string][]byte{
-		"main.plan":  []byte("var Queue []*Batch"),
-		"Batch.task": []byte("var n int = 10\nn++\nrecord n"),
-	})
-}
+//go:embed main.plan Batch.task
+var queue embed.FS
 
 func run(app ixgo2.Execution) ([3]int, error) {
 	p, err := player.Instantiate(app)
@@ -41,7 +38,7 @@ func run(app ixgo2.Execution) ([3]int, error) {
 }
 
 func main() {
-	app, err := compile()
+	app, err := host.NewBuilder().Open(queue)
 	if err != nil {
 		log.Fatal(err)
 	}
