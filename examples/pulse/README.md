@@ -23,10 +23,10 @@ hit count. The second reads the updated counter plus that shared local.
 2. The meter calls `Advance` through its embedded root. The host binds
    `(*Workflow).Advance` on the declaring type and updates its `Count`
    field through `DirectMethod`. A typed `HostSpec` implements `Scale`.
-3. The host keeps the two `func(int) int` listeners and invokes them after
-   `RunMain` has returned. Access to each instance is serial.
-   The host owns listener lifetime and should drop them when the project
-   closes.
+3. `Program.RunMain` leaves both listeners active on a normal return.
+   A startup error or an unrecovered `os.Exit` disables them. For an
+   explicit exit, `RunMain` returns the exit code and no error.
+   The host calls listeners serially and drops them on shutdown.
 
 The tests interleave events on compiled and reloaded instances. Reloading
 requires only the native bindings. On JS/Wasm a JavaScript timer also
