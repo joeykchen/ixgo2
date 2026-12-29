@@ -86,7 +86,7 @@ func (opt *command) parse(flags *flag.FlagSet, args []string) error {
 	if mode == "host" || mode == "trim" {
 		flags.StringVar(&opt.hints, "hints", "", "Go file with framework directives (defaults to GOFILE under go generate)")
 		flags.StringVar(&opt.classPkg, "classpkg", "", "class package directory relative to the working directory (default dyn<framework> under the host output)")
-		flags.Func("classhooks", "class hooks Prefix[:name,fields,clone,groups] (default XGo, - disables)", func(value string) error {
+		flags.Func("classhooks", "class hooks Prefix[:name,fields,clone,groups] (infer from entry interfaces, fall back to XGo, - disables)", func(value string) error {
 			hooks, err := parseClassHooks(value)
 			opt.hooks = hooks
 			return err

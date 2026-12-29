@@ -168,7 +168,9 @@ go run ./examples/classhost
 go test ./examples/classhost
 ```
 
-`-classhooks` 默认开启全部能力，前缀是 `XGo`。单独传 `-classhooks APP` 可统一替换前缀。指定列表时只生成列出的能力。用 `-classhooks=:fields,groups` 保留默认前缀，或用 `-classhooks=Job:name,clone,groups` 同时改名。只需要入口和对象身份时使用 `-classhooks=-`。
+生成器从项目和工作接口推断前缀与能力，只认签名完全匹配、基类还没有提供的方法。比如 [任务队列](../examples/classhost/) 的入口要求 `JobClassName`、`JobCloneMain` 和两个分组方法，生成时就省去了字段访问器。入口未要求任何钩子时，默认生成全套 `XGo` 方法，供可选接口断言使用。
+
+前缀有冲突或还需要可选方法时，用 `-classhooks` 显式指定完整集合。`-classhooks APP` 开启全部能力，`-classhooks=:fields,groups` 使用默认前缀，`-classhooks=Job:name,clone,groups` 同时改名。只需要入口和对象身份时使用 `-classhooks=-`。
 
 | 选项 | 由包装类提供的方法 | 宿主获得的能力 |
 | --- | --- | --- |

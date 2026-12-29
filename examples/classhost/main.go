@@ -12,7 +12,7 @@ import (
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
-//go:generate go run ../../cmd/ixgo2gen host -runtime -o internal/host -classpkg internal/classes -classhooks=Job:name,clone,groups
+//go:generate go run ../../cmd/ixgo2gen host -runtime -o internal/host -classpkg internal/classes
 
 func compile() (ixgo2.Execution, error) {
 	return host.NewBuilder().Compile(map[string][]byte{

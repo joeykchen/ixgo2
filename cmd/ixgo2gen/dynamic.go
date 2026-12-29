@@ -85,21 +85,69 @@ func newClassExport(pkg *types.Package, root, base string, hooks *classHooks) (*
 		return nil, fmt.Errorf("dynamic: %s.%s needs a project interface compatible with Main() and MainEntry()", pkg.Path(), name)
 	}
 	work := types.Unalias(sig.Params().At(1).Type()).(*types.Slice).Elem()
-	if hooks == nil {
-		hooks = allClassHooks("XGo")
-	}
-	c := &classExport{path: pkg.Path(), entryFunc: fn.Name(), root: root, base: base, project: project, hooks: *hooks}
+	c := &classExport{path: pkg.Path(), entryFunc: fn.Name(), root: root, base: base, project: project}
 	iface := entryInterface(work, "Main")
 	if _, anon := work.(*types.Interface); anon && iface != nil && iface.NumMethods() == 1 && iface.Method(0).Name() == "Main" {
 		c.wrapper = anonymousWrapper(root, base)
-		return c, nil
+	} else {
+		typ := types.TypeString(work, types.RelativeTo(pkg))
+		if iface == nil || !validPackageName(typ) || !token.IsExported(typ) {
+			return nil, fmt.Errorf("dynamic: %s.%s needs a local exported work interface compatible with Main() or interface{Main()}", pkg.Path(), name)
+		}
+		c.work, c.wrapper = typ, typ
 	}
-	typ := types.TypeString(work, types.RelativeTo(pkg))
-	if iface == nil || !validPackageName(typ) || !token.IsExported(typ) {
-		return nil, fmt.Errorf("dynamic: %s.%s needs a local exported work interface compatible with Main() or interface{Main()}", pkg.Path(), name)
+	if hooks != nil {
+		c.hooks = *hooks
+	} else if err := c.inferHooks(pkg, iface, work); err != nil {
+		return nil, err
 	}
-	c.work, c.wrapper = typ, typ
 	return c, nil
+}
+
+// Infer only structural requirements the embedded framework does not
+// already satisfy. Frameworks using optional type assertions have no such
+// requirements and use the complete XGo protocol.
+func (c *classExport) inferHooks(pkg *types.Package, work *types.Interface, item types.Type) error {
+	h := &c.hooks
+	str := types.Typ[types.String]
+	for _, rule := range []struct {
+		iface           *types.Interface
+		base, suffix    string
+		enable          *bool
+		params, results []types.Type
+	}{
+		{work, c.base, "ClassName", &h.Name, nil, []types.Type{str}},
+		{work, c.base, "CloneMain", &h.Clone, []types.Type{item}, nil},
+		{work, c.base, "FieldPtr", &h.Fields, []types.Type{str}, []types.Type{anyType}},
+		{c.project, c.root, "FieldPtr", &h.Fields, []types.Type{str}, []types.Type{anyType}},
+		{c.project, c.root, "GroupClass", &h.Groups, []types.Type{str}, []types.Type{str}},
+		{c.project, c.root, "SetGroup", &h.Groups, []types.Type{str, types.NewSlice(item)}, nil},
+	} {
+		for m := range rule.iface.Methods() {
+			prefix, ok := strings.CutSuffix(m.Name(), rule.suffix)
+			if !ok || !token.IsExported(prefix) {
+				continue
+			}
+			sig := m.Signature()
+			if sig.Variadic() || !tupleMatches(sig.Params(), rule.params...) || !tupleMatches(sig.Results(), rule.results...) {
+				continue
+			}
+			if typ := pkg.Scope().Lookup(rule.base); typ != nil {
+				native, _, _ := types.LookupFieldOrMethod(typ.Type(), true, nil, m.Name())
+				if fn, ok := native.(*types.Func); ok && types.Identical(fn.Type(), sig) {
+					continue
+				}
+			}
+			if h.Prefix != "" && h.Prefix != prefix {
+				return fmt.Errorf("dynamic: conflicting class hook prefixes %q and %q, specify -classhooks", h.Prefix, prefix)
+			}
+			h.Prefix, *rule.enable = prefix, true
+		}
+	}
+	if h.Prefix == "" {
+		c.hooks = *allClassHooks("XGo")
+	}
+	return nil
 }
 
 // Generated entry methods shadow the embedded base. Interfaces may omit

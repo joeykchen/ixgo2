@@ -703,13 +703,19 @@ An explicit script main retains its own startup logic. See the
   or per-project setup source is required. A hand-written host can invoke the
   same checked VM primitive with `instance.ClassRuntime().Mount(model, root,
   works)` and keep only its native ownership callbacks in `ClassModel`.
-- The default `-classhooks XGo` generates all four capabilities. A prefix
-  alone selects the same set under different method names. Use
-  `-classhooks=-` to keep only entry callbacks and object identity.
-  To select a subset, use `-classhooks=:fields,groups` or combine a
-  prefix with the list as in `-classhooks=Job:name,clone,groups`.
-  The [job queue](../../examples/classhost/) runs without a field accessor.
-  Each capability is independent.
+- The generator infers the prefix and required hooks from the entry
+  interfaces, including embedded methods. Only exact signatures that
+  the native bases do not supply are considered. The
+  [job queue](../../examples/classhost/) declares `JobClassName`,
+  `JobCloneMain`, `JobGroupClass` and `JobSetGroup` and needs no flags
+  or field accessor. Either group method enables the pair.
+- If the launcher leaves all hooks optional, the generator emits the
+  complete `XGo` set. When mixing required and optional hooks, pass
+  `-classhooks` to specify the complete set you need. Conflicting
+  prefixes require explicit selection. A prefix alone selects all hooks,
+  `-classhooks=:fields,groups` selects two with the `XGo` prefix, and
+  `-classhooks=Job:name,clone,groups` selects three with a custom prefix.
+  Use `-classhooks=-` for entry callbacks and object identity alone.
 
   | Capability | Generated methods with the default prefix |
   | --- | --- |

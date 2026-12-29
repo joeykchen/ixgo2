@@ -130,6 +130,50 @@ func XGot_Queue_Main(p interface{ MainEntry() }, letters ...Message)
 	}
 }
 
+func TestClassHookInference(t *testing.T) {
+	const framework = `package jobs
+type Plan struct{}
+type Base struct{}
+type Label = string
+type Jobs = []Task
+type Details interface{ JobClassName() Label }
+type Task interface{ Main(); %s }
+type Project interface{ MainEntry(); %s }
+type Path string
+func (*Plan) FileGroupClass(Path) string
+func (*Base) NativeClassName() string
+func XGot_Plan_Main(p Project, jobs ...Task)
+`
+	for _, tc := range []struct{ name, project, work, want string }{
+		{"embedded and aliases", "JobSetGroup(Label, Jobs)", "Details; JobCloneMain(Task)", "Job:name,clone,groups"},
+		{"read group", "JobGroupClass(string) string", "", "Job:groups"},
+		{"work fields", "", "JobFieldPtr(Label) interface{}", "Job:fields"},
+		{"project fields", "JobFieldPtr(string) any", "", "Job:fields"},
+		{"native and near match", "FileGroupClass(Path) string", "NativeClassName() string; JobCloneMain(Task)", "Job:clone"},
+		{"optional", "", "", "XGo"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pkg := checkPackage(t, "example.org/jobs", fmt.Sprintf(framework, tc.work, tc.project), nil)
+			auto, err := generateDynamic(pkg, "dynjobs", "Plan", "Base", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			explicit, err := generateDynamic(pkg, "dynjobs", "Plan", "Base", tc.want)
+			if err != nil || string(auto) != string(explicit) {
+				t.Fatalf("expected the same adapters as -classhooks=%s, got %v", tc.want, err)
+			}
+		})
+	}
+	pkg := checkPackage(t, "example.org/jobs", fmt.Sprintf(framework, "JobClassName() string", "AppGroupClass(string) string"), nil)
+	if _, err := newClassExport(pkg, "Plan", "Base", nil); err == nil || !strings.Contains(err.Error(), "-classhooks") {
+		t.Fatalf("conflicting prefixes: %v", err)
+	}
+	hooks := allClassHooks("App")
+	if c, err := newClassExport(pkg, "Plan", "Base", hooks); err != nil || c.hooks != *hooks {
+		t.Fatalf("explicit hooks lost precedence: %v", err)
+	}
+}
+
 func TestClassModelName(t *testing.T) {
 	for _, name := range []string{"BindGroup", "Lookup", "Register", "Model"} {
 		pkg := checkPackage(t, "example.org/jobs", fmt.Sprintf(`package jobs
@@ -190,6 +234,7 @@ func XGot_Plan_Main(p interface{ MainEntry(); %s }, tasks ...Task)
 		{"shadowed project method", "Data() int", "", "", "Data"},
 		{"shadowed work method", "", "Class() string", "", "Class"},
 		{"missing disabled hook", "", "XGoClassName() string", "-", "XGoClassName"},
+		{"variadic group", "JobSetGroup(string, ...Task)", "", "", "JobSetGroup"},
 		{"wrong group type", "XGoSetGroup(string, []any)", "", "", "XGoSetGroup"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
