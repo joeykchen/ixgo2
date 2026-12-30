@@ -640,7 +640,7 @@ func (g *generator) sourcePackage(pkg *types.Package) (*scriptPackage, error) {
 		stub = &scriptPackage{
 			pkgName: pkg.Name(),
 			decls:   make(map[string]token.Token),
-			wrapped: make(map[string]bool),
+			owners:  make(map[string]types.Object),
 			direct:  make(map[string]map[string]bool),
 		}
 		g.stubs[pkg.Path()] = stub

@@ -283,6 +283,47 @@ func TestSourceMethodResult(t *testing.T) {
 	ixgotest.Run(t, ixgotest.Rebind(t, p, hosts), "main")
 }
 
+func TestScriptWrapperConflicts(t *testing.T) {
+	const path = "example.org/hub"
+	imports := xgofront.Packages{path: checkPackage(t, path, `package hub
+		type Entry struct{}
+		func (Entry) Read() int
+		type View interface{ Read() int }
+		func Find() View
+		func Use(View)
+		type Item struct{}
+		func (Item) Write()
+	`, nil)}
+	reject := func(want string, groups ...packageBindings) {
+		t.Helper()
+		out, err := newManifest("host", groups...).generateBindings(imports, nil)
+		if len(out) != 0 || err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), want) {
+			t.Errorf("expected %q, got %d bytes, %v", want, len(out), err)
+		}
+	}
+	read := objectBinding{Methods: []string{"Read"}}
+	item := objectBinding{Value: true, ScriptType: "Entry", Methods: []string{"Write"}}
+	entry := packageBindings{Path: path, Objects: map[string]objectBinding{"Entry": read}}
+	value := packageBindings{Path: path, Objects: map[string]objectBinding{"Item": item}}
+	find := packageBindings{Path: path, Names: []string{"Find"}, Handles: []string{"View"}}
+	reject("returning *Entry", find, entry, value)
+	find.Objects = map[string]objectBinding{"Entry": read, "Item": item}
+	reject("value Item", find)
+	read.Value = true
+	reject("script type Entry", value, packageBindings{Path: path, Objects: map[string]objectBinding{"Entry": read}})
+	use := packageBindings{Path: path, Names: []string{"Use"}, Handles: []string{"View"}}
+	item.ScriptType = "View"
+	reject("cannot provide View", use, packageBindings{Path: path, Objects: map[string]objectBinding{"Item": item}})
+	use.Objects = map[string]objectBinding{"View": {Methods: []string{"Read"}}}
+	reject("input interface", use)
+	// Entry implements View by value.
+	read.ScriptType = "View"
+	use.Objects = map[string]objectBinding{"Entry": read}
+	if _, err := newManifest("host", use).generateBindings(imports, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSplitReceiverGrants(t *testing.T) {
 	const path = "example.org/hub"
 	pkg := checkPackage(t, path, `package hub

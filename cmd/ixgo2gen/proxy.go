@@ -181,11 +181,18 @@ func (o *groupEmitter) prepareReceivers() error {
 				return fmt.Errorf("%s.%s: %w", pkg.Path(), name, err)
 			}
 		}
+		// Multiple grants can share a receiver, but only one can supply its value.
+		script := scriptType(obj, name)
+		owner := stub.owners[script]
 		if obj.Value {
+			if owner != nil {
+				return fmt.Errorf("%s.%s: script type %s already wraps value %s", pkg.Path(), name, script, owner.Name())
+			}
+			owner = pkg.Scope().Lookup(name)
 			if g.values == nil {
 				g.values = make(map[types.Type]valueObject)
 			}
-			t := types.Unalias(pkg.Scope().Lookup(name).Type())
+			t := types.Unalias(owner.Type())
 			if prev, ok := g.values[t]; ok {
 				switch {
 				case prev.packer != "" || obj.Payload != "":
@@ -197,23 +204,24 @@ func (o *groupEmitter) prepareReceivers() error {
 			vo := valueObject{
 				pkg:        pkg,
 				name:       name,
-				scriptType: scriptType(obj, name),
+				scriptType: script,
 				resolve:    obj.Resolve,
 			}
 			if obj.Payload != "" {
 				vo.packer = fmt.Sprintf("ixgenPack%d", len(g.values))
 			}
 			g.values[t] = vo
-			if o.classes != nil && o.classes.path == pkg.Path() && obj.Resolve == "" && !stub.hasType(vo.scriptType) {
+			if o.classes != nil && o.classes.path == pkg.Path() && obj.Resolve == "" && !stub.hasType(script) {
 				if stub.nativeValues == nil {
 					stub.nativeValues = make(map[string]*valuePlan)
 				}
 				plan := new(valuePlan)
 				plan.Prefix = "Xgo" + name
-				stub.nativeValues[vo.scriptType] = plan
-				stub.decls[vo.scriptType] = token.TYPE
+				stub.nativeValues[script] = plan
+				stub.decls[script] = token.TYPE
 			}
 		}
+		stub.owners[script] = owner
 		if obj.Resolve == "" && obj.ScriptType == "" && !obj.Value && !types.IsInterface(pkg.Scope().Lookup(name).Type()) {
 			stub.direct[name] = explicitNames(selected)
 		}
@@ -278,13 +286,16 @@ func (o *groupEmitter) emitMethods() error {
 			if o.stub.interfaces[name].handle {
 				return fmt.Errorf("%s.%s: a handle interface cannot be a script receiver", o.pkg.Path(), name)
 			}
-			o.stub.objectType(r.name, obj)
+			o.stub.objectType(name)
 			if obj.Value {
 				if err := o.emitValue(r.name, obj); err != nil {
 					return err
 				}
 			}
 		} else {
+			if _, exists := o.stub.owners[r.name]; exists || o.stub.hasType(r.name) {
+				return fmt.Errorf("%s.%s: proxy requires its own script type", o.pkg.Path(), r.name)
+			}
 			o.g.proxy = true
 			fmt.Fprintf(o.stub, "\ntype %s struct{native any `ixgo2:\"handle\"`}", r.name)
 		}

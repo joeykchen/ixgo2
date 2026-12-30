@@ -198,7 +198,7 @@ func (o *groupEmitter) resultImplementations(t types.Type, handle string) ([]str
 		if len(concrete) == 0 {
 			return nil, fmt.Errorf("no direct object binding implements %s", name)
 		}
-		if o.stub.plainHandle(name) {
+		if _, exists := o.stub.owners[name]; exists {
 			return nil, fmt.Errorf("interface result %s cannot also be a concrete receiver", name)
 		}
 	} else {
@@ -211,6 +211,9 @@ func (o *groupEmitter) resultImplementations(t types.Type, handle string) ([]str
 	for _, typ := range concrete {
 		if o.stub.direct[typ] == nil {
 			return nil, fmt.Errorf("returning *%s requires a direct object binding", typ)
+		}
+		if value := o.stub.owners[typ]; value != nil {
+			return nil, fmt.Errorf("returning *%s conflicts with the script_type of value %s", typ, value.Name())
 		}
 		if o.stub.hasType(typ) && !o.stub.plainHandle(typ) {
 			return nil, fmt.Errorf("returning *%s requires generated object storage", typ)
@@ -225,6 +228,9 @@ func (o *groupEmitter) bindResultHandle(t types.Type, handle string) error {
 	concrete, err := o.resultImplementations(t, handle)
 	if err != nil {
 		return err
+	}
+	if o.stub.wrapped == nil {
+		o.stub.wrapped = make(map[string]bool)
 	}
 	for _, typ := range concrete {
 		if err := o.pointerResult(typ); err != nil {

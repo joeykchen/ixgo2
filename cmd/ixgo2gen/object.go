@@ -11,14 +11,13 @@ import (
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
-func (stub *scriptPackage) objectType(receiver string, obj objectBinding) {
-	name := scriptType(obj, receiver)
+func (stub *scriptPackage) objectType(name string) {
 	stub.objects = true
 	if stub.hasType(name) {
 		return
 	}
 	stub.decls[name] = token.TYPE
-	if !obj.Value {
+	if stub.owners[name] == nil {
 		stub.addHandle(name, "")
 		return
 	}
@@ -67,7 +66,7 @@ func (o *groupEmitter) emitHandles() error {
 			o.stub.decls[name] = token.TYPE
 			fmt.Fprintf(o.stub, "\ntype %s interface { XgoNative() any }", name)
 		} else {
-			o.stub.objectType(name, objectBinding{})
+			o.stub.objectType(name)
 		}
 	}
 	return nil
@@ -308,15 +307,32 @@ func (o *groupEmitter) handle(t types.Type) string {
 	return ""
 }
 
-func (o *groupEmitter) checkHandle(local string) error {
-	obj, ok := o.pkg.Scope().Lookup(strings.TrimPrefix(local, "*")).(*types.TypeName)
+// Check the Go value returned by XgoNative before a direct type assertion.
+func (stub *scriptPackage) checkNative(name string, want types.Type) error {
+	if v := stub.owners[name]; v != nil && !types.AssignableTo(v.Type(), want) {
+		return fmt.Errorf("script type %s wraps value %s, cannot provide %s", name, v.Name(), types.TypeString(want, types.RelativeTo(v.Pkg())))
+	}
+	return nil
+}
+
+func (o *groupEmitter) checkHandle(local string, t types.Type) error {
+	name := strings.TrimPrefix(local, "*")
+	obj, ok := o.pkg.Scope().Lookup(name).(*types.TypeName)
 	if !ok || !obj.Exported() {
 		return fmt.Errorf("expected an exported local handle type, got %s", local)
 	}
-	if iface, ok := obj.Type().Underlying().(*types.Interface); ok && !iface.IsMethodSet() {
-		return fmt.Errorf("constraint interface cannot be used as a handle")
+	if iface, ok := obj.Type().Underlying().(*types.Interface); ok {
+		if !iface.IsMethodSet() {
+			return fmt.Errorf("constraint interface cannot be used as a handle")
+		}
+		// A generated handle exposes XgoNative only on its pointer. A source
+		// declaration or a value wrapper can provide it by value.
+		v, receiver := o.stub.owners[local]
+		if receiver && v == nil && (!o.stub.hasType(local) || o.stub.handles[local] != nil) {
+			return fmt.Errorf("input interface %s cannot also be a concrete handle", local)
+		}
 	}
-	return nil
+	return o.stub.checkNative(name, t)
 }
 
 func (o *groupEmitter) reservedMethod(receiver, method string) bool {
@@ -389,6 +405,12 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 		fmt.Fprintf(o.stub, "\nfunc (p *%s) Set(v any) { if p!=nil {p.native=Xgo%s(v)} }", scriptType(obj, name), obj.Payload)
 		return nil
 	}
+	typ := scriptType(obj, name)
+	if name != "" && !obj.Value && obj.Resolve == "" {
+		if err := o.stub.checkNative(typ, sig.Recv().Type()); err != nil {
+			return err
+		}
+	}
 	sym := objectSymbol(obj, name, method)
 	r := o.planReceiver(name, obj, fn, sig, mutating)
 	var params, nativeArgs, scriptArgs, slots []string
@@ -397,7 +419,6 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	}
 	// Omit a source wrapper only if every argument and result has an
 	// equivalent native projection. Native scalar conversions stay in Go.
-	typ := scriptType(obj, name)
 	handle := o.stub.handles[typ]
 	value := o.stub.nativeValues[typ]
 	compatible := name == "" || !sig.Variadic()
@@ -689,7 +710,7 @@ func (o *groupEmitter) supportsParam(raw types.Type) bool {
 		return true
 	}
 	if local := o.handle(t); local != "" {
-		return o.checkHandle(local) == nil
+		return o.checkHandle(local, t) == nil
 	}
 	if !slot.converts(t) {
 		return slot.name != ""
@@ -818,7 +839,7 @@ func (o *groupEmitter) argument(v *types.Var, index int, param, receiver, method
 		return methodArgument{decl: decl, slot: "any", pass: param + ".XgoNative()", read: g.readHandle(goType, index)}, nil
 	}
 	if local := o.handle(t); local != "" {
-		if err := o.checkHandle(local); err != nil {
+		if err := o.checkHandle(local, t); err != nil {
 			return methodArgument{}, err
 		}
 		o.used[local] = true
