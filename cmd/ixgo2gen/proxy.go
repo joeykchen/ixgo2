@@ -181,7 +181,14 @@ func (o *groupEmitter) prepareReceivers() error {
 				return fmt.Errorf("%s.%s: %w", pkg.Path(), name, err)
 			}
 		}
+		// Multiple grants can share a receiver, but only one can supply its value.
+		script := scriptType(obj, name)
+		owner := stub.owners[script]
 		if obj.Value {
+			if owner != "" {
+				return fmt.Errorf("%s.%s: script type %s already wraps value %s", pkg.Path(), name, script, owner)
+			}
+			owner = name
 			if g.values == nil {
 				g.values = make(map[types.Type]valueObject)
 			}
@@ -197,23 +204,24 @@ func (o *groupEmitter) prepareReceivers() error {
 			vo := valueObject{
 				pkg:        pkg,
 				name:       name,
-				scriptType: scriptType(obj, name),
+				scriptType: script,
 				resolve:    obj.Resolve,
 			}
 			if obj.Payload != "" {
 				vo.packer = fmt.Sprintf("ixgenPack%d", len(g.values))
 			}
 			g.values[t] = vo
-			if o.classes != nil && o.classes.path == pkg.Path() && obj.Resolve == "" && !stub.hasType(vo.scriptType) {
+			if o.classes != nil && o.classes.path == pkg.Path() && obj.Resolve == "" && !stub.hasType(script) {
 				if stub.nativeValues == nil {
 					stub.nativeValues = make(map[string]*valuePlan)
 				}
 				plan := new(valuePlan)
 				plan.Prefix = "Xgo" + name
-				stub.nativeValues[vo.scriptType] = plan
-				stub.decls[vo.scriptType] = token.TYPE
+				stub.nativeValues[script] = plan
+				stub.decls[script] = token.TYPE
 			}
 		}
+		stub.owners[script] = owner
 		if obj.Resolve == "" && obj.ScriptType == "" && !obj.Value && !types.IsInterface(pkg.Scope().Lookup(name).Type()) {
 			stub.direct[name] = explicitNames(selected)
 		}
@@ -273,12 +281,15 @@ func (o *groupEmitter) pruneMethods(r *receiver) bool {
 func (o *groupEmitter) emitMethods() error {
 	for _, r := range o.receivers {
 		obj, external := o.group.Objects[r.name]
+		name := scriptType(obj, r.name)
+		if value := o.stub.owners[name]; value != "" && (!external || obj.Storage != nil) {
+			return fmt.Errorf("%s.%s: receiver storage conflicts with value %s", o.pkg.Path(), name, value)
+		}
 		if external {
-			name := scriptType(obj, r.name)
 			if o.stub.interfaces[name].handle {
 				return fmt.Errorf("%s.%s: a handle interface cannot be a script receiver", o.pkg.Path(), name)
 			}
-			o.stub.objectType(r.name, obj)
+			o.stub.objectType(name)
 			if obj.Value {
 				if err := o.emitValue(r.name, obj); err != nil {
 					return err

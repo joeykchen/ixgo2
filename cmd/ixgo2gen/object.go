@@ -11,14 +11,13 @@ import (
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
-func (stub *scriptPackage) objectType(receiver string, obj objectBinding) {
-	name := scriptType(obj, receiver)
+func (stub *scriptPackage) objectType(name string) {
 	stub.objects = true
 	if stub.hasType(name) {
 		return
 	}
 	stub.decls[name] = token.TYPE
-	if !obj.Value {
+	if stub.owners[name] == "" {
 		stub.addHandle(name, "")
 		return
 	}
@@ -58,6 +57,10 @@ func (o *groupEmitter) emitHandles() error {
 	for _, handle := range o.group.Handles {
 		name := strings.TrimPrefix(handle, "*")
 		if o.stub.hasType(name) {
+			// A generated handle only exposes XgoNative on its pointer.
+			if o.stub.handles[handle] != nil && types.IsInterface(o.pkg.Scope().Lookup(name).Type()) {
+				return fmt.Errorf("%s.%s: an input interface cannot also be a concrete handle", o.pkg.Path(), name)
+			}
 			continue
 		}
 		if err := o.g.claim(o.pkg.Path() + "." + name); err != nil {
@@ -67,7 +70,7 @@ func (o *groupEmitter) emitHandles() error {
 			o.stub.decls[name] = token.TYPE
 			fmt.Fprintf(o.stub, "\ntype %s interface { XgoNative() any }", name)
 		} else {
-			o.stub.objectType(name, objectBinding{})
+			o.stub.objectType(name)
 		}
 	}
 	return nil

@@ -29,7 +29,8 @@ type scriptPackage struct {
 	sourceMethods   map[string]sourceMethod
 	objects, unwrap bool
 	unwrapSlice     bool
-	wrapped         map[string]bool
+	owners          map[string]string // script receiver to Go value owner, empty for shared handles
+	wrapped         map[string]bool   // emitted pointer and interface result wrappers
 	storage         map[string]*storagePlan
 	handles         map[string]*ixgo2.NativeHandle
 	nativeValues    map[string]*valuePlan

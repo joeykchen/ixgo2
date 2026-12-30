@@ -283,6 +283,38 @@ func TestSourceMethodResult(t *testing.T) {
 	ixgotest.Run(t, ixgotest.Rebind(t, p, hosts), "main")
 }
 
+func TestScriptWrapperConflicts(t *testing.T) {
+	const path = "example.org/hub"
+	imports := xgofront.Packages{path: checkPackage(t, path, `package hub
+		type Entry struct{}
+		func (*Entry) Read() int
+		type View interface{ Read() int }
+		func Find() View
+		func Use(View)
+		type Item struct{}
+		func (Item) Write()
+	`, nil)}
+	reject := func(want string, groups ...packageBindings) {
+		t.Helper()
+		out, err := newManifest("host", groups...).generateBindings(imports, nil)
+		if len(out) != 0 || err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), want) {
+			t.Errorf("expected %q, got %d bytes, %v", want, len(out), err)
+		}
+	}
+	read := objectBinding{Methods: []string{"Read"}}
+	item := objectBinding{Value: true, ScriptType: "Entry", Methods: []string{"Write"}}
+	entry := packageBindings{Path: path, Objects: map[string]objectBinding{"Entry": read}}
+	value := packageBindings{Path: path, Objects: map[string]objectBinding{"Item": item}}
+	find := packageBindings{Path: path, Names: []string{"Find"}, Handles: []string{"View"}}
+	reject("returning *Entry", entry, find, value)
+	find.Objects = map[string]objectBinding{"Entry": read, "Item": item}
+	reject("returning *Entry", find)
+	read.Value = true
+	reject("script type Entry", value, packageBindings{Path: path, Objects: map[string]objectBinding{"Entry": read}})
+	reject("input interface", packageBindings{Path: path, Names: []string{"Use"}, Handles: []string{"View"},
+		Objects: map[string]objectBinding{"View": {Methods: []string{"Read"}}}})
+}
+
 func TestSplitReceiverGrants(t *testing.T) {
 	const path = "example.org/hub"
 	pkg := checkPackage(t, path, `package hub
