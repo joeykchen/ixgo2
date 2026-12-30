@@ -174,27 +174,35 @@ func (g *exportGraph) imports(dst *token.FileSet, api *zip.Reader, decls map[str
 		g.importer = imp
 	}
 	resolve := g.decls.Imports(g.files, decls, g.importer)
-	copyFiles := func() {
-		base := dst.Base()
-		g.files.Iterate(func(f *token.File) bool {
-			if f.Base() >= base {
-				dst.AddExistingFiles(f)
-			}
-			return true
-		})
-	}
-	copyFiles()
+	g.copyFiles(dst)
 	g.sources.reserve(dst)
 	return importFunc(func(path string) (*types.Package, error) {
 		g.exposed = true
 		advanceBase(g.files, dst.Base())
-		before := g.files.Base()
+		next := g.files.Base()
 		pkg, err := resolve(path)
-		if g.files.Base() != before {
-			copyFiles()
+		// Walk only the files appended by this import. Removing a failed
+		// declaration can leave a gap, so fall back to the sparse walk.
+		for end := g.files.Base(); next < end; {
+			f := g.files.File(token.Pos(next))
+			if f == nil {
+				g.copyFiles(dst)
+				break
+			}
+			dst.AddExistingFiles(f)
+			next = f.Base() + f.Size() + 1
 		}
 		return pkg, err
 	}), nil
+}
+
+func (g *exportGraph) copyFiles(dst *token.FileSet) {
+	base := dst.Base()
+	for f := range g.files.Iterate {
+		if f.Base() >= base {
+			dst.AddExistingFiles(f)
+		}
+	}
 }
 
 // XGo uses fmt to define builtins even for scripts with no explicit imports.

@@ -106,6 +106,30 @@ func TestExportCache(t *testing.T) {
 	}
 }
 
+func TestExportCacheSparseImport(t *testing.T) {
+	files, dst := token.NewFileSet(), token.NewFileSet()
+	var first, gap, last *token.File
+	failed := errors.New("partial import")
+	g := exportGraph{files: files}
+	g.importer = importFunc(func(string) (*types.Package, error) {
+		first = files.AddFile("first.go", -1, 0)
+		gap = files.AddFile("bad.go", -1, 2)
+		files.RemoveFile(gap)
+		last = files.AddFile("last.go", -1, 4)
+		return nil, failed
+	})
+	imp, err := g.imports(dst, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := imp.Import("partial"); err != failed {
+		t.Fatalf("Import returned %v, want %v", err, failed)
+	}
+	if dst.File(first.Pos(0)) != first || dst.File(gap.Pos(0)) != nil || dst.File(last.Pos(0)) != last {
+		t.Fatal("imported files do not match the surviving export positions")
+	}
+}
+
 func TestExportCacheInvalidation(t *testing.T) {
 	var cache ExportCache
 	api := bytes.Clone(pipelineAPI)
