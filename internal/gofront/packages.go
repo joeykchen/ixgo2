@@ -18,8 +18,10 @@ import (
 
 // ParseFiles preserves filename order and comments required by directives.
 func ParseFiles(fs *token.FileSet, dir string, files map[string]string) ([]*ast.File, error) {
-	pkg := make([]*ast.File, 0, len(files))
-	for _, name := range slices.Sorted(maps.Keys(files)) {
+	names := slices.AppendSeq(make([]string, 0, len(files)), maps.Keys(files))
+	slices.Sort(names)
+	pkg := make([]*ast.File, len(names))
+	for i, name := range names {
 		source := files[name]
 		mode := parser.SkipObjectResolution
 		if strings.Contains(source, "//go:embed") || strings.Contains(source, "//go:linkname") {
@@ -32,7 +34,7 @@ func ParseFiles(fs *token.FileSet, dir string, files map[string]string) ([]*ast.
 		if err != nil {
 			return nil, err
 		}
-		pkg = append(pkg, file)
+		pkg[i] = file
 	}
 	return pkg, nil
 }

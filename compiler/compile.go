@@ -25,29 +25,25 @@ import (
 // Compile accepts one Go source file. Type checking and symbol resolution
 // complete before any initializer or host function is run.
 func Compile(filename, source string, bindings runtime.Bindings) (*runtime.Program, error) {
-	return compileFiles(Options{}, map[string]string{filename: source}, bindings)
+	return Options{}.CompileFiles(map[string]string{filename: source}, bindings)
 }
 
 // CompileFiles type checks and compiles one Go package in memory. The caller
 // selects its files. Lexical filename order determines the order of init
 // functions, while go/types orders variable initializers by dependency.
 func CompileFiles(files map[string]string, bindings runtime.Bindings) (*runtime.Program, error) {
-	return compileFiles(Options{}, files, bindings)
+	return Options{}.CompileFiles(files, bindings)
 }
 
 // CompileFilesWithEmbed captures strings, byte slices and embed.FS trees
 // from assets rooted at the package directory. Source filenames are diagnostic
 // labels only. A nil filesystem never falls back to disk.
 func CompileFilesWithEmbed(files map[string]string, bindings runtime.Bindings, assets fs.FS) (*runtime.Program, error) {
-	return compileFiles(Options{Assets: assets}, files, bindings)
+	return Options{Assets: assets}.CompileFiles(files, bindings)
 }
 
 // CompileFiles compiles the selected Go files with these options.
 func (opt Options) CompileFiles(files map[string]string, bindings runtime.Bindings) (*runtime.Program, error) {
-	return compileFiles(opt, files, bindings)
-}
-
-func compileFiles(opt Options, files map[string]string, bindings runtime.Bindings) (*runtime.Program, error) {
 	if len(files) == 0 {
 		return nil, fmt.Errorf("ixgo2: no Go files")
 	}
@@ -172,27 +168,23 @@ func (c *compilation) fail(pos token.Pos, msg string, args ...any) {
 
 // CompileAST compiles a single parsed Go file. See [CompileASTFiles].
 func CompileAST(fs *token.FileSet, file *ast.File, bindings runtime.Bindings) (*runtime.Program, error) {
-	return compileASTFiles(Options{}, fs, []*ast.File{file}, bindings)
+	return Options{}.CompileASTFiles(fs, []*ast.File{file}, bindings)
 }
 
 // CompileAST applies the compilation options to a single parsed Go file.
 func (opt Options) CompileAST(fs *token.FileSet, file *ast.File, bindings runtime.Bindings) (*runtime.Program, error) {
-	return compileASTFiles(opt, fs, []*ast.File{file}, bindings)
+	return opt.CompileASTFiles(fs, []*ast.File{file}, bindings)
 }
 
 // CompileASTFiles compiles a Go package in the supplied file order.
 // All files must belong to fs. The program shares source positions, so
 // keep the token files' line tables unchanged while the program is in use.
 func CompileASTFiles(fs *token.FileSet, files []*ast.File, bindings runtime.Bindings) (*runtime.Program, error) {
-	return compileASTFiles(Options{}, fs, files, bindings)
+	return Options{}.CompileASTFiles(fs, files, bindings)
 }
 
 // CompileASTFiles applies the same options as [Options.CompileFiles].
 func (opt Options) CompileASTFiles(fs *token.FileSet, files []*ast.File, bindings runtime.Bindings) (*runtime.Program, error) {
-	return compileASTFiles(opt, fs, files, bindings)
-}
-
-func compileASTFiles(opt Options, fs *token.FileSet, files []*ast.File, bindings runtime.Bindings) (*runtime.Program, error) {
 	if len(files) == 0 {
 		return nil, fmt.Errorf("ixgo2: no Go files")
 	}
