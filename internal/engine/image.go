@@ -159,7 +159,7 @@ func (img *ProgramImage) initProgram(fs *token.FileSet, header [bytecode.HeaderS
 		Tracker:      opt.ExecutionTracker,
 		scopeDigests: img.ScopeDigests,
 		GlobalCount:  img.Globals,
-		Classes:      img.Classes.Clone(),
+		Classes:      img.Classes,
 		groupZeros:   zeros,
 		Globals:      make(map[string]Variable, len(img.Variables)),
 		Names:        make(map[string]Reg, len(img.Names)),

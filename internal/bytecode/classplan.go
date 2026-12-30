@@ -98,26 +98,35 @@ func (p *ClassPlan) Validate() error {
 	}
 	linked := p.Root.TypeID != 0
 	names := make(map[string]bool, len(p.Works)+1)
-	ids := make(map[int]bool, len(p.Works)+1)
-	var rootSlots map[int]bool
+	var ids, rootSlots map[int]bool
+	if linked {
+		ids = make(map[int]bool, len(p.Works)+1)
+		rootSlots = make(map[int]bool)
+	}
 	for class := range p.All() {
-		if class.Name == "" || names[class.Name] || linked && ids[class.TypeID] {
+		if class.Name == "" || names[class.Name] || ids[class.TypeID] {
 			return fmt.Errorf("ixgo2: invalid or duplicate class %q", class.Name)
 		}
-		names[class.Name], ids[class.TypeID] = true, true
+		names[class.Name] = true
 		if !class.validLayout(linked) {
 			return fmt.Errorf("ixgo2: invalid class layout %q", class.Name)
 		}
 		fields := make(map[string]bool, len(class.Fields))
-		slots := map[int]bool{class.BaseIndex: true}
+		slots := rootSlots
+		if linked {
+			if class != &p.Root {
+				slots = make(map[int]bool, len(class.Fields)+1)
+			}
+			ids[class.TypeID], slots[class.BaseIndex] = true, true
+		}
 		for _, f := range class.Fields {
-			if f.Name == "" || fields[f.Name] || !class.validField(f, linked) || linked && slots[f.Index] {
+			if f.Name == "" || fields[f.Name] || !class.validField(f, linked) || slots[f.Index] {
 				return fmt.Errorf("ixgo2: invalid field %q on class %q", f.Name, class.Name)
 			}
-			fields[f.Name], slots[f.Index] = true, true
-		}
-		if class == &p.Root {
-			rootSlots = slots
+			fields[f.Name] = true
+			if linked {
+				slots[f.Index] = true
+			}
 		}
 	}
 	groups := make(map[string]bool, len(p.Groups))

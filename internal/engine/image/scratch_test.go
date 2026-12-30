@@ -5,14 +5,19 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
 func TestRecycleLoad(t *testing.T) {
-	img := &Program{Target: "one", Functions: []engine.FunctionImage{{Name: "first"}, {Name: "last"}}}
+	plan := &bytecode.ClassPlan{Works: []bytecode.Class{{Name: "Job"}}}
+	img := &Program{Target: "one", Classes: plan, Functions: []engine.FunctionImage{{Name: "first"}, {Name: "last"}}}
 	records := img.Functions
 	if !img.resetForLoad() || img.Target != "" || len(img.Functions) != 0 || cap(img.Functions) != 2 {
 		t.Fatal("loader kept image data")
+	}
+	if img.Classes != nil || len(plan.Works) != 1 || plan.Works[0].Name != "Job" {
+		t.Fatal("recycling must drop the class plan without clearing its contents")
 	}
 	for i := range records {
 		if !reflect.ValueOf(records[i]).IsZero() {
