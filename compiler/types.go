@@ -245,8 +245,7 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 // An interface value may arrive directly from the host without a concrete
 // boxing instruction in the script. Only consider explicitly bound values
 // in checked packages. Keep the order stable because descriptors allocate IDs.
-func (c *compiler) valueInputs(root *types.Package, libs libraries) []*types.MethodSet {
-	inputs := make([]*types.MethodSet, 0, len(c.Values))
+func (c *compiler) addValueInputs(root *types.Package, libs libraries) {
 	for _, key := range hostabi.SortedNames(c.Values) {
 		at := strings.LastIndexByte(key, '.')
 		if at < 1 {
@@ -264,10 +263,9 @@ func (c *compiler) valueInputs(root *types.Package, libs libraries) []*types.Met
 			continue
 		}
 		if t, ok := obj.Type().(*types.Named); ok && t.TypeParams().Len() == 0 {
-			inputs = append(inputs, types.NewMethodSet(t))
+			c.inputs.addReceiver(t)
 		}
 	}
-	return inputs
 }
 
 // Only reflection, host symbol lookup and later REPL steps can discover
@@ -275,9 +273,17 @@ func (c *compiler) valueInputs(root *types.Package, libs libraries) []*types.Met
 type dynamicInputs struct {
 	full      bool
 	scalars   []*types.TypeName
-	receivers []*types.MethodSet
+	receivers []methodset.Receiver
 	methods   []*types.Func
 	seen      map[engine.MethodKey]bool
+}
+
+func (d *dynamicInputs) addReceiver(typ types.Type) bool {
+	r, ok := methodset.For(typ)
+	if ok {
+		d.receivers = append(d.receivers, r)
+	}
+	return ok
 }
 
 // A selected method may box a new type or reveal another interface call.
@@ -292,7 +298,7 @@ func (c *compiler) bindInputs(root *types.Package, libs libraries) {
 			c.descriptor(obj.Pos(), obj.Type())
 		}
 		if used == 0 && len(d.methods) > 0 && len(c.Values) > 0 {
-			d.receivers = append(d.receivers, c.valueInputs(root, libs)...)
+			c.addValueInputs(root, libs)
 		}
 		methods, receivers := d.methods, d.receivers
 		for _, m := range methods[:used] {
@@ -306,15 +312,15 @@ func (c *compiler) bindInputs(root *types.Package, libs libraries) {
 	}
 }
 
-func (c *compiler) bindMethodSets(m *types.Func, sets []*types.MethodSet) {
-	for _, set := range sets {
-		s := set.Lookup(m.Pkg(), m.Name())
-		if s == nil || !types.Identical(s.Obj().Type(), m.Type()) || methodset.Generic(s) {
+func (c *compiler) bindMethodSets(m *types.Func, receivers []methodset.Receiver) {
+	for i := range receivers {
+		s, ok := receivers[i].Lookup(m, len(c.inputs.methods))
+		if !ok || !types.Identical(s.Obj().Type(), m.Type()) || methodset.Generic(&s) {
 			continue
 		}
 		pos := s.Obj().Pos()
 		t := c.describeType(pos, s.Recv(), c.inputs.full)
-		c.describeMethod(pos, s, t)
+		c.describeMethod(pos, &s, t)
 	}
 }
 
@@ -432,21 +438,19 @@ func (c *compiler) describeType(pos token.Pos, typ types.Type, full bool) *engin
 }
 
 func (c *compiler) describeMethods(pos token.Pos, typ types.Type, t *engine.DynamicType) {
+	if !t.Kind.IsInterface() && !c.inputs.full {
+		if c.inputs.addReceiver(typ) {
+			// NativeValue needs the marker even if no method is called.
+			t.Methods = make(map[engine.MethodKey]engine.MethodImpl)
+		}
+		return
+	}
 	set := types.NewMethodSet(typ)
 	for s := range set.Methods() {
-		// A generic method needs type arguments. It is absent from the
-		// runtime method set used for reflection and interface dispatch.
 		if methodset.Generic(s) {
 			continue
 		}
 		if t.Methods == nil {
-			// NativeValue still needs to recognize a type with methods
-			// even when the program only passes its value to a host.
-			if !t.Kind.IsInterface() && !c.inputs.full {
-				t.Methods = make(map[engine.MethodKey]engine.MethodImpl)
-				c.inputs.receivers = append(c.inputs.receivers, set)
-				return
-			}
 			t.Methods = make(map[engine.MethodKey]engine.MethodImpl, set.Len())
 		}
 		if !t.Kind.IsInterface() {

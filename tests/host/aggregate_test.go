@@ -24,8 +24,12 @@ func TestNativeValueWithUncalledMethods(t *testing.T) {
 	type Item struct{ N int }
 	func (Item) Mark() {}
 	type List struct{ Item }
+	type Mutable struct{ N int }
+	func (*Mutable) Mark() {}
 	func run() bool {
-		return adapted(Item{}) && adapted(new(Item)) && adapted(List{}) && !adapted(Plain{}) && !adapted(new(Plain))
+		return adapted(Item{}) && adapted(new(Item)) && adapted(List{}) &&
+			!adapted(Plain{}) && !adapted(new(Plain)) &&
+			!adapted(Mutable{}) && adapted(new(Mutable))
 	}`, b)
 	ixgotest.CheckRun(t, p)
 	ixgotest.CheckRun(t, ixgotest.Rebind(t, p, b))
