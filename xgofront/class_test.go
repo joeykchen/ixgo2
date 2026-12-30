@@ -20,8 +20,11 @@ func TestCheckEntry(t *testing.T) {
 		{"main.flow", "main.gop", true},
 		{"main_flow.gox", "main_flow.gox", true},
 		{"*_flow.gox", "App_flow.gox", true},
+		{"*_flow.gox", "_draft_flow.gox", false},
 		{"*_flow.gox", "App_work.gox", false},
 		{".flow", "App.flow", true},
+		{"*.flow", "one_two.flow", true},
+		{"*.flow", "_draft.flow", false},
 		{"*.flow", "sub/App.flow", false},
 		{"*.flow", "App_test.flow", false},
 		{"*.flow", ".hidden.flow", false},
@@ -45,7 +48,8 @@ func TestClassInfo(t *testing.T) {
 			name        string
 			project, ok bool
 		}{
-			{"main.flow", true, true}, {"Double.job", false, true}, {"helper.xgo", false, false}, {"main.go", false, false}, {"Worker.gox", false, false},
+			{"main.flow", true, true}, {"Double.job", false, true}, {"_draft.job", false, true},
+			{"helper.xgo", false, false}, {"main.go", false, false}, {"Worker.gox", false, false},
 		} {
 			p, proj, err := cfg.ClassInfo(tc.name)
 			if err != nil || proj != tc.project || (p != nil) != tc.ok || p != nil && p.Class != "Workflow" {

@@ -123,6 +123,7 @@ func TestEditorCheckOnReuse(t *testing.T) {
 		}
 	}
 	edit("old", false, 1, nil)
+	files["_draft.xgo"] = []byte("invalid(")
 	edit("new", true, 1, nil)
 	edit("", true, 0, fs.ErrInvalid)
 	edit("old", false, 2, nil)

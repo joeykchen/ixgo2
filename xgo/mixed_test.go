@@ -53,6 +53,9 @@ func TestMixedEntrySelection(t *testing.T) {
 		"a_js_wasm.go":     []byte("//go:build custom && enabled\n\npackage main;func result() int{return 42}"),
 		"a_linux_amd64.go": []byte("invalid"),
 		"_private.go":      []byte("invalid"),
+		"_scratch.xgo":     []byte("invalid("),
+		"_old.gop":         []byte("invalid("),
+		"_hidden.gox":      []byte("invalid("),
 		"a_test.go":        []byte("invalid"),
 		"xgo_autogen.go":   []byte("invalid"),
 		"other/broken.go":  []byte("invalid"),
@@ -147,7 +150,8 @@ func TestClassSnapshot(t *testing.T) {
 		t.Fatalf("class selection repeated: %v", calls)
 	}
 	files["image.png"] = nil
-	if !match(files) || !match(files) || calls[".png"] != 2 {
+	files["_draft.job"] = nil
+	if !match(files) || !match(files) || calls[".png"] != 2 || calls[".job"] != 1 {
 		t.Fatalf("stale custom lookup: %v", calls)
 	}
 	files["Three.job"] = nil
