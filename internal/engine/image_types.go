@@ -3,7 +3,6 @@ package engine
 import (
 	"cmp"
 	"fmt"
-	"maps"
 	"reflect"
 	"slices"
 
@@ -63,13 +62,19 @@ func (v *symbolWriter) saveViewTree(t Type, pending *[]Type) int {
 	switch s := t.(type) {
 	case *reflectx.ScriptType:
 		item.Kind, elem = s.ReflectKind, s.Elem
-		for _, f := range s.Fields {
-			id := v.saveViewTree(f.View, pending)
-			if id < 0 {
+		for i := range s.Fields {
+			if v.saveViewTree(s.Fields[i].View, pending) < 0 {
 				delete(v.index, t)
 				return -1
 			}
-			item.Fields = append(item.Fields, imageField{f.Name, f.PkgPath, f.Tag, f.Offset, f.Anonymous, id})
+		}
+		// Only materialize completed records. Empty tables must stay nil.
+		if n := len(s.Fields); n != 0 {
+			item.Fields = make([]imageField, n)
+			for i := range s.Fields {
+				f := &s.Fields[i]
+				item.Fields[i] = imageField{f.Name, f.PkgPath, f.Tag, f.Offset, f.Anonymous, v.index[f.View]}
+			}
 		}
 	case reflectx.Indirect:
 		item.Kind, item.Indirect, elem = s.Kind(), true, s.Elem
@@ -247,7 +252,15 @@ func (v ImageView) validateMetadata() error {
 }
 
 func (v *symbolWriter) saveReflection() error {
-	types := slices.SortedFunc(maps.Values(v.p.code.Reflected), func(a, b *DynamicType) int { return cmp.Compare(a.ID, b.ID) })
+	types := make([]*DynamicType, 0, len(v.p.code.Reflected))
+	for _, t := range v.p.code.Reflected {
+		types = append(types, t)
+	}
+	slices.SortFunc(types, func(a, b *DynamicType) int { return cmp.Compare(a.ID, b.ID) })
+	// These are lower bounds. Fields can introduce more views, and
+	// native exports may already have supplied some descriptors.
+	v.Views = slices.Grow(v.Views, len(types))
+	v.Receivers = slices.Grow(v.Receivers, max(0, len(types)-len(v.bound)))
 	for _, t := range types {
 		id := v.saveView(t.View)
 		if id < 0 {
@@ -291,13 +304,16 @@ func (v *ImageView) link(p *Program, view Type, t *DynamicType) error {
 		if t.Kind != Structure || t.Shape == nil || len(t.Shape.Zero) != len(v.Fields) {
 			return fmt.Errorf("ixgo2: invalid reflected fields for %s", t.Name)
 		}
+		// Only script structs restore fields. Validate before allocating.
+		st, ok := view.(*reflectx.ScriptType)
 		for j := range v.Fields {
-			typ, ok := reflectx.FieldType(view, j)
-			field := p.code.Reflected[typ]
-			if !ok || field == nil {
+			if !ok || j >= len(st.Fields) || p.code.Reflected[st.Fields[j].View] == nil {
 				return fmt.Errorf("ixgo2: invalid reflected field %d", j)
 			}
-			t.Fields = append(t.Fields, field)
+		}
+		t.Fields = slices.Grow(t.Fields, len(v.Fields))
+		for j := range v.Fields {
+			t.Fields = append(t.Fields, p.code.Reflected[st.Fields[j].View])
 		}
 	}
 	return nil

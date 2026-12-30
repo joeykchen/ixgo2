@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/reflectx"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -19,8 +20,24 @@ func TestImageEmptyHostSymbols(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := img.Symbols; s == nil || s.ReflectionOnly || s.Declarations != nil || s.Aliases != nil {
+	if s := img.Symbols; s == nil || s.ReflectionOnly || s.Declarations != nil || s.Aliases != nil || s.Views != nil || s.Receivers != nil {
 		t.Fatalf("empty host symbols = %+v", s)
+	}
+}
+
+func TestImageDeferredFieldViews(t *testing.T) {
+	empty := &reflectx.ScriptType{ReflectKind: reflect.Struct, Fields: []reflectx.Field{}}
+	root := &reflectx.ScriptType{ReflectKind: reflect.Struct}
+	child := &reflectx.ScriptType{ReflectKind: reflect.Struct, Fields: []reflectx.Field{{View: empty}, {View: root}}}
+	root.Fields = []reflectx.Field{{View: PointerViewOf(child)}}
+
+	w := symbolWriter{imageSymbols: &imageSymbols{}, index: make(map[Type]int)}
+	id := w.saveView(root)
+	// The first pass through child encounters root after saving empty.
+	if id != 2 || len(w.Views) != 4 || w.Views[0].Fields != nil || w.Views[1].Element != 4 ||
+		!reflect.DeepEqual(w.Views[id].Fields, []imageField{{Type: 1}}) ||
+		!reflect.DeepEqual(w.Views[3].Fields, []imageField{{Type: 0}, {Type: id}}) {
+		t.Fatalf("root %d, views %+v", id, w.Views)
 	}
 }
 
