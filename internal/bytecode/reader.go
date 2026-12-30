@@ -159,18 +159,28 @@ func (c *Reader) count(limit int, width uintptr) int {
 	return int(n)
 }
 
-func ReadSlice[S ~[]E, E any](c *Reader, x *S) int { return ReadBlock(c, x, nil, 0) }
+// listCount returns the number of elements to visit and whether to assign a slice.
+func (c *Reader) listCount(limit int, width uintptr) (int, bool) {
+	n := c.count(c.beginList(limit), width)
+	return max(n, 0), n >= 0
+}
+
+// ReadSlice allocates directly so ordinary element types do not instantiate ReadBlock.
+func ReadSlice[S ~[]E, E any](c *Reader, x *S) int {
+	n, present := c.listCount(maxNodes, unsafe.Sizeof((*x)[0]))
+	if present {
+		*x = make(S, n)
+	}
+	return n
+}
 
 // ReadIndexed accepts a cleared table from a previous load. Ordinary
 // slices may outlive the image, so they always get fresh storage.
 func ReadIndexed[E any](c *Reader, x *Table[E]) int {
-	n := c.count(c.beginList(maxEntries), unsafe.Sizeof((*x)[0]))
-	if n < 0 {
-		return 0
-	}
+	n, present := c.listCount(maxEntries, unsafe.Sizeof((*x)[0]))
 	if n > 0 && cap(*x) >= n {
 		*x = (*x)[:n]
-	} else {
+	} else if present {
 		*x = make(Table[E], n)
 	}
 	return n
@@ -206,11 +216,10 @@ func (b *Block[T]) take(n, remaining int) []T {
 // ReadBlock checks the logical size before assigning storage. A nil block
 // requests the ordinary per-slice allocation.
 func ReadBlock[S ~[]T, T any](c *Reader, x *S, b *Block[T], remaining int) int {
-	n := c.count(c.beginList(maxNodes), unsafe.Sizeof((*x)[0]))
-	if n < 0 {
-		return 0
+	n, present := c.listCount(maxNodes, unsafe.Sizeof((*x)[0]))
+	if present {
+		*x = b.take(n, remaining)
 	}
-	*x = b.take(n, remaining)
 	return n
 }
 

@@ -128,6 +128,26 @@ func TestImageDepth(t *testing.T) {
 	}
 }
 
+func TestOrdinarySliceStorage(t *testing.T) {
+	type ids []uint16
+	r := newReader([]byte{0, 1, 2, 42})
+	read := func(x ids) ids {
+		for i := range ReadSlice(r, &x) {
+			ReadUnsigned(r, &x[i])
+		}
+		r.End()
+		return x
+	}
+	absent, empty := read(nil), read(nil)
+	if absent != nil || empty == nil || len(empty) != 0 {
+		t.Fatalf("nil and empty slices: %#v, %#v", absent, empty)
+	}
+	old := ids{7}
+	if got := read(old[:0]); len(got) != 1 || got[0] != 42 || old[0] != 7 {
+		t.Fatalf("decoded %v with original storage %v", got, old)
+	}
+}
+
 func TestIndexedReuse(t *testing.T) {
 	table := make(Table[uint16], 0, 4)
 	first := &table[:1][0]
