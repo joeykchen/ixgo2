@@ -78,6 +78,8 @@ func TestSnapshotPositionOrder(t *testing.T) {
 	img := Program{Functions: []engine.FunctionImage{
 		{Entry: first.Pos(3), Locations: locations, Refs: refs[:2]},
 		{Refs: refs[2:]},
+		{},
+		{Refs: []engine.DebugRef{}},
 	}}
 	data, err := encodeSnapshot(files, &img)
 	if err != nil {
@@ -118,6 +120,9 @@ func TestSnapshotPositionOrder(t *testing.T) {
 	}
 	if a.Signature == nil || a.Signature != b.Signature {
 		t.Fatal("lost shared signature during remapping")
+	}
+	if got.Functions[2].Refs != nil || got.Functions[3].Refs == nil {
+		t.Fatal("remapping changed reference list presence")
 	}
 	check(decl.Pos(8), a.Signature.Params[0].Pos)
 	check(decl.Pos(15), a.Signature.Results[0].Pos)
