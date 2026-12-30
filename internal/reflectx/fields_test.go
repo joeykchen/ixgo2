@@ -6,8 +6,13 @@ import (
 )
 
 type leaf struct{ A, B int }
-type left struct{ leaf }
-type right struct{ *leaf }
+type blanks struct {
+	leaf
+	_ int32
+	_ bool
+}
+type left struct{ blanks }
+type right struct{ *blanks }
 type diamond struct {
 	left
 	right
@@ -30,6 +35,7 @@ func TestFieldPromotion(t *testing.T) {
 	for _, typ := range []reflect.Type{
 		reflect.TypeFor[diamond](), reflect.TypeFor[recursive](),
 		reflect.TypeFor[left](), reflect.TypeFor[cycle](),
+		reflect.TypeFor[blanks](),
 	} {
 		want := reflect.VisibleFields(typ)
 		got := VisibleFields(typ)
@@ -44,7 +50,7 @@ func TestFieldPromotion(t *testing.T) {
 				t.Errorf("%v: path %v returned %v", typ, f.Index, field)
 			}
 		}
-		for _, name := range []string{"leaf", "left", "A", "B", "recursive", "missing"} {
+		for _, name := range []string{"leaf", "blanks", "left", "A", "B", "_", "recursive", "missing"} {
 			got, ok := lookup(typ, name)
 			want, found := typ.FieldByName(name)
 			if ok != found || !reflect.DeepEqual(got.StructField, want) {
