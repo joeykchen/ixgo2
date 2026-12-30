@@ -3,7 +3,6 @@ package engine
 import (
 	"testing"
 
-	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -28,10 +27,10 @@ func TestAggregateReadBudget(t *testing.T) {
 	for _, observe := range []bool{true, false} {
 		for split := 1; split <= 5; split++ {
 			x, y := storageFields(1), storageFields(1)
-			a, b := storage.Records{{X: x}}, storage.Records{{X: y}}
+			a, b := []Slot{{X: x}}, []Slot{{X: y}}
 			var f Func
 			f.state.Instance = &Instance{elideReady: !observe}
-			r := []Slot{{X: storage.NewView(a)}, {X: storage.NewView(b)}, {}, {}, {}, {X: []Slot(a)}, {}, {}}
+			r := []Slot{{X: recordArrayPointer(a)}, {X: recordArrayPointer(b)}, {}, {}, {}, {X: a}, {}, {}}
 			f.state.Regs = r
 			f.state.Push(&fn, 0, 0)
 			step := func(n, pc int) {
