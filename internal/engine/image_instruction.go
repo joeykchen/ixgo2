@@ -50,9 +50,6 @@ func (f *Function) ValidImageInstruction(pc int, in Instruction) bool {
 	case OpHostCallback:
 		return f.validImageCallback(pc, in)
 	case OpNativeQuery:
-		if f.IsSelectQuery() && (len(f.Code) < 2 || f.Code[1] != (Instruction{Op: OpSelect, A: DynamicSelectMode})) {
-			return false
-		}
 		return pc == 0 && validRegister(d, n) && a == 0 && b == 0 && f.validImageQuery(in.D)
 	case OpBuiltin:
 		return validRegister(d, n) && validRegister(a, len(f.Operations))
@@ -128,8 +125,7 @@ func (f *Function) IsSelectQuery() bool {
 		return false
 	}
 	run, _ := f.Literals[0].Val.X.(NativeQuery)
-	q := queries.Load()
-	return q.Targets[q.Names[run]].Selects
+	return run.registered() && run.decl.Selects
 }
 
 func (s *Selection) checkOpcodes() error {

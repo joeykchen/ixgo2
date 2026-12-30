@@ -292,7 +292,7 @@ type dynamicSelect struct {
 }
 
 func (q *querySet) bindChannels() {
-	selectCases := nativeQueryFunc(func(i *Instance, r []Slot) {
+	selectCases := func(i *Instance, r []Slot) {
 		cases := sliceOf[Slot](r[0].X)
 		s := newDynamicSelect(i, len(cases), 0)
 		for j, c := range cases {
@@ -300,10 +300,10 @@ func (q *querySet) bindChannels() {
 			s.add(j, reflect.SelectDir(fields[0].I), exportedView(fields[1]), exportedView(fields[2]))
 		}
 		r[0] = Slot{X: s}
-	})
-	q.add("reflect.Select", queryTarget{Run: NativeQuery{&selectCases}, Sig: reflect.TypeOf(reflect.Select), Selects: true})
+	}
+	q.add("reflect.Select", selectCases, queryDecl{Sig: reflect.TypeOf(reflect.Select), Selects: true})
 	method := func(name string, expr any, dir reflect.SelectDir, try bool) {
-		run := nativeQueryFunc(func(i *Instance, r []Slot) {
+		run := func(i *Instance, r []Slot) {
 			var send valueView
 			if dir == reflect.SelectSend {
 				send = exportedView(r[1])
@@ -314,8 +314,8 @@ func (q *querySet) bindChannels() {
 				s.Fallback = 2
 			}
 			r[0] = Slot{X: s}
-		})
-		q.add(name, queryTarget{Run: NativeQuery{&run}, Sig: reflect.TypeOf(expr), Form: MethodQuery, Selects: true})
+		}
+		q.add(name, run, queryDecl{Sig: reflect.TypeOf(expr), Form: MethodQuery, Selects: true})
 	}
 	method("Send", reflect.Value.Send, reflect.SelectSend, false)
 	method("TrySend", reflect.Value.TrySend, reflect.SelectSend, true)
