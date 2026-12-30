@@ -185,15 +185,16 @@ func isConstant(x any) bool { _, ok := x.(constant.Value); return ok }
 type StreamMethod struct {
 	NativeAssertion
 	Run NativeQuery
-	sig reflect.Type
 }
 
 func stream[T any](name string, method any, run nativeQueryFunc) *StreamMethod {
-	return &StreamMethod{
-		sig:             reflect.TypeOf(method),
-		NativeAssertion: nativeInterface[T](name),
-		Run:             NativeQuery{&run},
+	assertion := nativeInterface[T](name)
+	entry := &queryEntry{
+		name: assertion.GoType.String() + "." + name,
+		call: run,
+		decl: queryDecl{Sig: reflect.TypeOf(method), Form: StreamQuery},
 	}
+	return &StreamMethod{assertion, NativeQuery{entry}}
 }
 
 // A dynamic reflect.Type.Method query keeps every exported method of
@@ -253,13 +254,21 @@ func bindReader[T, U any](q *querySet, name string, method func(T) U, in func(Sl
 
 type nativeQueryFunc func(*Instance, []Slot)
 
-// NativeQuery retains the registered function's identity without giving
-// the compiler a writable pointer to the runtime implementation.
-type NativeQuery struct{ run *nativeQueryFunc }
+// NativeQuery identifies one immutable registration, even for closures
+// that share a function entry point.
+type NativeQuery struct{ *queryEntry }
 
-func (q NativeQuery) Valid() bool { return q.run != nil && *q.run != nil }
+type queryEntry struct {
+	name string
+	call nativeQueryFunc
+	decl queryDecl // Keep the declaration private on NativeQuery.
+}
 
-func (q NativeQuery) invoke(i *Instance, r []Slot) { (*q.run)(i, r) }
+func (q NativeQuery) Valid() bool { return q.queryEntry != nil && q.call != nil }
+
+func (q NativeQuery) registered() bool { return q.Valid() && queries.Load().byName[q.name] == q }
+
+func (q NativeQuery) invoke(i *Instance, r []Slot) { q.call(i, r) }
 
 type queryForm uint8
 
@@ -269,19 +278,20 @@ const (
 	StreamQuery
 )
 
-// The same declarations describe the runtime ABI and the optional Go type view.
 // Method expressions include the receiver in the first parameter slot.
-type queryTarget struct {
-	Run     NativeQuery
+type queryDecl struct {
 	Sig     reflect.Type
 	Form    queryForm
 	Selects bool
 }
 
-type querySet struct {
-	Names   map[NativeQuery]string
-	Targets map[string]queryTarget
+// The compiler gets a copy of the declaration and an opaque handle.
+type queryTarget struct {
+	Run NativeQuery
+	queryDecl
 }
+
+type querySet struct{ byName map[string]NativeQuery }
 
 var coreQueries = newQuerySet()
 var queries atomic.Pointer[querySet]
@@ -296,38 +306,38 @@ func init() {
 
 // CoreQuery uses the same keys as the linker, including method receivers.
 func CoreQuery(name string) bool {
-	_, ok := coreQueries.Targets[name]
+	_, ok := coreQueries.byName[name]
 	return ok
 }
 
 // EnableScriptReflection adds the optional script library at package init.
-// Publish both indexes together for readers started by earlier initializers.
+// Publish once so concurrent callers keep the same handles.
 func EnableScriptReflection() {
 	if queries.Load() != &coreQueries {
 		return
 	}
-	q := querySet{maps.Clone(coreQueries.Names), maps.Clone(coreQueries.Targets)}
+	q := querySet{maps.Clone(coreQueries.byName)}
 	q.bindReflection()
-	queries.Store(&q)
+	queries.CompareAndSwap(&coreQueries, &q)
 }
 
 // NativeQueries yields a stable order for method and interface declarations.
 func NativeQueries() iter.Seq2[string, queryTarget] {
 	return func(yield func(string, queryTarget) bool) {
-		targets := queries.Load().Targets
+		targets := queries.Load().byName
 		for _, name := range slices.Sorted(maps.Keys(targets)) {
-			if !yield(name, targets[name]) {
+			run := targets[name]
+			if !yield(name, queryTarget{run, run.decl}) {
 				return
 			}
 		}
 	}
 }
 
-func (q *querySet) add(name string, target queryTarget) {
-	// Preserve go/types.Func.FullName for methods and the original
-	// unparenthesized io.Reader.Read form for stream bindings.
-	if target.Form == MethodQuery {
-		t := target.Sig.In(0)
+func (q *querySet) add(name string, call nativeQueryFunc, decl queryDecl) {
+	// Match go/types.Func.FullName for method expressions.
+	if decl.Form == MethodQuery {
+		t := decl.Sig.In(0)
 		prefix := ""
 		if t.Kind() == reflect.Pointer {
 			t = t.Elem()
@@ -338,17 +348,17 @@ func (q *querySet) add(name string, target queryTarget) {
 		}
 		name = "(" + prefix + t.Name() + ")." + name
 	}
-	q.Names[target.Run], q.Targets[name] = name, target
+	q.byName[name] = NativeQuery{&queryEntry{name, call, decl}}
 }
 
 // Register only a query's signature. Passing a live function to a
 // non-inlined registry can link its native implementation into the player.
 func (q *querySet) method(name string, sig reflect.Type, run nativeQueryFunc) {
-	q.add(name, queryTarget{Run: NativeQuery{&run}, Sig: sig, Form: MethodQuery})
+	q.add(name, run, queryDecl{Sig: sig, Form: MethodQuery})
 }
 
 func (q *querySet) function(name string, sig reflect.Type, run nativeQueryFunc) {
-	q.add(name, queryTarget{Run: NativeQuery{&run}, Sig: sig})
+	q.add(name, run, queryDecl{Sig: sig})
 }
 
 // Queries backed only by the VM have no corresponding Go declaration.
@@ -357,9 +367,9 @@ func bindQuery[Sig any](q *querySet, name string, run nativeQueryFunc) {
 }
 
 func newQuerySet() querySet {
-	q := querySet{make(map[NativeQuery]string), make(map[string]queryTarget)}
-	for name, s := range streamMethods {
-		q.add(s.GoType.String()+"."+name, queryTarget{Run: s.Run, Sig: s.sig, Form: StreamQuery})
+	q := querySet{make(map[string]NativeQuery)}
+	for _, s := range streamMethods {
+		q.byName[s.Run.name] = s.Run
 	}
 	q.bindTypeIdentity()
 	q.method("Error", reflect.TypeOf(error.Error), func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(error).Error()) })

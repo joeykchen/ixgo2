@@ -229,10 +229,19 @@ func TestImageErrorIdentity(t *testing.T) {
 }
 
 func TestImageQueryProvenance(t *testing.T) {
-	// A copy holds the same function value but has lost registry provenance.
+	var f Function
+	f.Code = []Instruction{{Op: OpNativeQuery}, {Op: OpSelect, A: DynamicSelectMode}}
+	f.Literals = []Literal{{}}
 	for name, q := range NativeQueries() {
-		copied := *q.Run.run
-		if _, err := QueryName(NativeQuery{&copied}); err == nil {
+		f.Literals[0].Val.X = q.Run
+		if !f.validImageQuery(0) || f.IsSelectQuery() != q.Selects {
+			t.Errorf("lost query %s", name)
+		}
+		// The same name and function value do not make a registered handle.
+		copied := *q.Run.queryEntry
+		other := NativeQuery{&copied}
+		f.Literals[0].Val.X = other
+		if _, err := QueryName(other); err == nil || f.validImageQuery(0) || f.IsSelectQuery() {
 			t.Errorf("unregistered query for %s", name)
 		}
 	}

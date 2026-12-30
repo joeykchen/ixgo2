@@ -172,22 +172,21 @@ func (o HostOrigin) address(bindings Bindings) (any, error) {
 	return v, nil
 }
 
-// Match the registered handle. Different closures may share an entry PC.
 func QueryName(run NativeQuery) (string, error) {
-	if name, ok := queries.Load().Names[run]; ok {
-		return name, nil
+	if run.registered() {
+		return run.name, nil
 	}
 	return "", fmt.Errorf("unknown native query")
 }
 
 func (f *Function) QueryTarget(name string) (NativeQuery, error) {
 	table := queries.Load()
-	q, ok := table.Targets[name]
+	q, ok := table.byName[name]
 	if !ok && table == &coreQueries && strings.Contains(name, "reflect.") {
 		return NativeQuery{}, fmt.Errorf("ixgo2: bytecode query %q requires importing github.com/joeykchen/ixgo2/runtime/scriptreflect", name)
 	}
-	if ok && f.validQuery(name[strings.LastIndexByte(name, '.')+1:], q.Sig) {
-		return q.Run, nil
+	if ok && f.validQuery(name[strings.LastIndexByte(name, '.')+1:], q.decl.Sig) {
+		return q, nil
 	}
 	return NativeQuery{}, fmt.Errorf("ixgo2: invalid bytecode query %q", name)
 }
@@ -198,7 +197,10 @@ func (f *Function) validImageQuery(index Reg) bool {
 		return false
 	}
 	q, _ := f.Literals[0].Val.X.(NativeQuery)
-	return q.Valid()
+	if !q.registered() {
+		return false
+	}
+	return !q.decl.Selects || len(f.Code) > 1 && f.Code[1] == (Instruction{Op: OpSelect, A: DynamicSelectMode})
 }
 
 type ImageCallback struct {
