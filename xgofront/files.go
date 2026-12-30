@@ -33,8 +33,8 @@ func (c Config) parseFS(dir fs.FS, mod buildcfg.Module, names []string) (*Packag
 }
 
 // ReadFiles loads one package from the root of dir. It accepts .go, .xgo, .gop,
-// .gox and the class extensions from LookupClass, GoxMod or API. Hidden files,
-// tests, links and subdirectories are skipped.
+// .gox and the class extensions from LookupClass, GoxMod or API. It skips
+// tests, links, subdirectories and names beginning with "." or "_".
 func (c Config) ReadFiles(dir fs.FS) (out map[string][]byte, err error) {
 	defer recoverFrontend(&out, &err)
 	lookup, ctx, err := c.selection()

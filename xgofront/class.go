@@ -155,7 +155,8 @@ type classLookup func(string) (*modfile.Project, bool)
 func validEntryName(name string) bool { return !strings.ContainsAny(name, "/\\\r\n\x00") }
 
 func classFilename(name, classExt string) bool {
-	return !strings.HasPrefix(name, ".") && !strings.HasSuffix(strings.TrimSuffix(name, path.Ext(name)), "_test") &&
+	return !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_") &&
+		!strings.HasSuffix(strings.TrimSuffix(name, path.Ext(name)), "_test") &&
 		!strings.HasSuffix(classExt, "test.gox")
 }
 
