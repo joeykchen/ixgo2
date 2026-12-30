@@ -5,7 +5,7 @@ import "testing"
 func TestClassPlanLookupAndValidation(t *testing.T) {
 	plan := &ClassPlan{
 		Root:   Class{Name: "Project"},
-		Works:  []Class{{Name: "Sprite", Fields: []ClassField{{Name: "score"}}}},
+		Works:  []Class{{Name: "Sprite", Fields: []ClassField{{Name: "score"}, {Name: "lives"}}}},
 		Groups: []ClassGroup{{Field: "Sprites", Class: "Sprite"}},
 	}
 	if got, ok := plan.FindClass("Sprite"); !ok || got.Fields[0].Name != "score" {
@@ -49,7 +49,8 @@ func TestClassPlanLinkedSlots(t *testing.T) {
 	plan := ClassPlan{
 		Root: Class{Name: "Stage", TypeID: 1, Width: 4, Attach: 1, Entry: 2,
 			Fields: []ClassField{{Name: "Score", Type: "int", Index: 1}, {Name: "Title", Type: "string", Index: 2}}},
-		Works:  []Class{{Name: "Item", TypeID: 2, Width: 1, Attach: 3, MethodOnly: true}},
+		Works: []Class{{Name: "Item", TypeID: 2, Width: 4, Attach: 3, MethodOnly: true,
+			Fields: []ClassField{{Name: "Score", Type: "int", Index: 1}, {Name: "Count", Type: "int", Index: 3}}}},
 		Groups: []ClassGroup{{Field: "Items", Class: "Item", Index: 3}},
 	}
 	if err := plan.Validate(); err != nil {
@@ -58,7 +59,10 @@ func TestClassPlanLinkedSlots(t *testing.T) {
 	for name, breakPlan := range map[string]func(*ClassPlan){
 		"base alias":         func(p *ClassPlan) { p.Root.Fields[0].Index = 0 },
 		"field alias":        func(p *ClassPlan) { p.Root.Fields[1].Index = 1 },
+		"work base alias":    func(p *ClassPlan) { p.Works[0].Fields[0].Index = 0 },
+		"work field alias":   func(p *ClassPlan) { p.Works[0].Fields[1].Index = 1 },
 		"group alias":        func(p *ClassPlan) { p.Groups[0].Index = 2 },
+		"group slot alias":   func(p *ClassPlan) { p.Groups = append(p.Groups, ClassGroup{Field: "More", Class: "Item", Index: 3}) },
 		"prototype":          func(p *ClassPlan) { p.Groups[0].Work = 1 },
 		"unsupported scalar": func(p *ClassPlan) { p.Root.Fields[0].Type = "complex64" },
 		"copy scalar":        func(p *ClassPlan) { p.Root.Fields[0].Clone = "Copy"; p.Root.Fields[0].Copy = 1 },
