@@ -212,8 +212,8 @@ func (o *groupEmitter) resultImplementations(t types.Type, handle string) ([]str
 		if o.stub.direct[typ] == nil {
 			return nil, fmt.Errorf("returning *%s requires a direct object binding", typ)
 		}
-		if value := o.stub.owners[typ]; value != "" {
-			return nil, fmt.Errorf("returning *%s conflicts with the script_type of value %s", typ, value)
+		if value := o.stub.owners[typ]; value != nil {
+			return nil, fmt.Errorf("returning *%s conflicts with the script_type of value %s", typ, value.Name())
 		}
 		if o.stub.hasType(typ) && !o.stub.plainHandle(typ) {
 			return nil, fmt.Errorf("returning *%s requires generated object storage", typ)

@@ -185,14 +185,14 @@ func (o *groupEmitter) prepareReceivers() error {
 		script := scriptType(obj, name)
 		owner := stub.owners[script]
 		if obj.Value {
-			if owner != "" {
-				return fmt.Errorf("%s.%s: script type %s already wraps value %s", pkg.Path(), name, script, owner)
+			if owner != nil {
+				return fmt.Errorf("%s.%s: script type %s already wraps value %s", pkg.Path(), name, script, owner.Name())
 			}
-			owner = name
+			owner = pkg.Scope().Lookup(name)
 			if g.values == nil {
 				g.values = make(map[types.Type]valueObject)
 			}
-			t := types.Unalias(pkg.Scope().Lookup(name).Type())
+			t := types.Unalias(owner.Type())
 			if prev, ok := g.values[t]; ok {
 				switch {
 				case prev.packer != "" || obj.Payload != "":
@@ -281,11 +281,8 @@ func (o *groupEmitter) pruneMethods(r *receiver) bool {
 func (o *groupEmitter) emitMethods() error {
 	for _, r := range o.receivers {
 		obj, external := o.group.Objects[r.name]
-		name := scriptType(obj, r.name)
-		if value := o.stub.owners[name]; value != "" && (!external || obj.Storage != nil) {
-			return fmt.Errorf("%s.%s: receiver storage conflicts with value %s", o.pkg.Path(), name, value)
-		}
 		if external {
+			name := scriptType(obj, r.name)
 			if o.stub.interfaces[name].handle {
 				return fmt.Errorf("%s.%s: a handle interface cannot be a script receiver", o.pkg.Path(), name)
 			}
@@ -296,6 +293,9 @@ func (o *groupEmitter) emitMethods() error {
 				}
 			}
 		} else {
+			if _, exists := o.stub.owners[r.name]; exists || o.stub.hasType(r.name) {
+				return fmt.Errorf("%s.%s: proxy requires its own script type", o.pkg.Path(), r.name)
+			}
 			o.g.proxy = true
 			fmt.Fprintf(o.stub, "\ntype %s struct{native any `ixgo2:\"handle\"`}", r.name)
 		}

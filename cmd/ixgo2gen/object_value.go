@@ -79,6 +79,9 @@ func (o *groupEmitter) prepareValue(r *receiver, obj objectBinding) error {
 func (o *groupEmitter) emitValue(typ string, obj objectBinding) error {
 	g, pkg, stub := o.g, o.pkg, o.stub
 	name := scriptType(obj, typ)
+	if err := g.claim(methodKey(pkg.Path(), name, "XgoNative")); err != nil {
+		return err
+	}
 	sym := "XgoValue" + typ
 	plan := stub.nativeValues[name]
 	if plan != nil {

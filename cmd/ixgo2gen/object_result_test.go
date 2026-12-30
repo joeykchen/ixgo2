@@ -287,7 +287,7 @@ func TestScriptWrapperConflicts(t *testing.T) {
 	const path = "example.org/hub"
 	imports := xgofront.Packages{path: checkPackage(t, path, `package hub
 		type Entry struct{}
-		func (*Entry) Read() int
+		func (Entry) Read() int
 		type View interface{ Read() int }
 		func Find() View
 		func Use(View)
@@ -306,13 +306,22 @@ func TestScriptWrapperConflicts(t *testing.T) {
 	entry := packageBindings{Path: path, Objects: map[string]objectBinding{"Entry": read}}
 	value := packageBindings{Path: path, Objects: map[string]objectBinding{"Item": item}}
 	find := packageBindings{Path: path, Names: []string{"Find"}, Handles: []string{"View"}}
-	reject("returning *Entry", entry, find, value)
+	reject("returning *Entry", find, entry, value)
 	find.Objects = map[string]objectBinding{"Entry": read, "Item": item}
-	reject("returning *Entry", find)
+	reject("value Item", find)
 	read.Value = true
 	reject("script type Entry", value, packageBindings{Path: path, Objects: map[string]objectBinding{"Entry": read}})
-	reject("input interface", packageBindings{Path: path, Names: []string{"Use"}, Handles: []string{"View"},
-		Objects: map[string]objectBinding{"View": {Methods: []string{"Read"}}}})
+	use := packageBindings{Path: path, Names: []string{"Use"}, Handles: []string{"View"}}
+	item.ScriptType = "View"
+	reject("cannot provide View", use, packageBindings{Path: path, Objects: map[string]objectBinding{"Item": item}})
+	use.Objects = map[string]objectBinding{"View": {Methods: []string{"Read"}}}
+	reject("input interface", use)
+	// Entry implements View by value.
+	read.ScriptType = "View"
+	use.Objects = map[string]objectBinding{"Entry": read}
+	if _, err := newManifest("host", use).generateBindings(imports, nil); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestSplitReceiverGrants(t *testing.T) {

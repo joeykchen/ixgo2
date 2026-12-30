@@ -1280,7 +1280,8 @@ Both `script_type` and `symbols` are optional. Use `script_type` to place
 methods from several Go interfaces on one script receiver. Each method
 can be granted once. Across binding groups, only one value object may
 supply the receiver's wrapper. Give it a distinct script name from any
-returned handle, proxy or receiver with explicit storage.
+returned handle, proxy or receiver with explicit storage. Other methods
+and input handles that use this value directly must accept its Go type.
 
 Use `symbols` to retain an existing exported binding
 name when replacing a handwritten adapter. By default the generator uses
