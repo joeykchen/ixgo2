@@ -62,7 +62,7 @@ type Code struct {
 	Funcs       []*Function
 	Names       map[string]Reg
 	Init        []Initializer
-	Aggregates  map[Reg]globalTemplate
+	Aggregates  []globalTemplate
 	Embedded    []EmbeddedFile
 	CallbackIDs map[string]int
 	Reflected   map[Type]*DynamicType

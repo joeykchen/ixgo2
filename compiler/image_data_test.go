@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"math"
 	"reflect"
+	"slices"
 	"testing"
 	"testing/fstest"
 
@@ -96,12 +97,30 @@ func checkAggregateCopies(t *testing.T, src string, h engine.Bindings, wants ...
 	}
 }
 
+func TestImageReplAggregateOrder(t *testing.T) {
+	r := NewRepl(runtime.Bindings{"lib": runtime.SourcePackage{"lib.go": "package lib; var A [1]int"}})
+	for _, src := range []string{"var a [2]int", `import _ "lib"`} {
+		if _, _, err := r.Eval(src); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := r.Program()
+	before := slices.Clone(engine.CodeOf(p).Aggregates)
+	q, err := reloadProgram(t, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(engine.CodeOf(q).Aggregates) != 2 || !reflect.DeepEqual(before, engine.CodeOf(p).Aggregates) {
+		t.Fatal("lost a template or reordered the live program")
+	}
+}
+
 func TestImageBadAggregate(t *testing.T) {
 	rec := engine.ImageAggregate{Kind: engine.Structure, Record: engine.ImageRecord{{Index: 0, Width: 0}}}
 	arr := engine.ImageAggregate{Kind: engine.ArrayOf(engine.Integer, 0)}
 	reject := func(vars []bytecode.Variable[engine.Kind], rows ...engine.ImageAggregate) {
 		t.Helper()
-		img := image.Program{Globals: 1, Variables: vars, Aggregates: rows}
+		img := image.Program{Target: "js/wasm", Globals: 1, Variables: vars, Aggregates: rows}
 		data, e := image.Encode(token.NewFileSet(), &img)
 		if e != nil {
 			t.Fatal(e)
@@ -223,7 +242,14 @@ func TestImageBadEmbedded(t *testing.T) {
 	tree := engine.ImageEmbed{Index: 1, Kind: engine.Structure, Files: []bytecode.Entry[string]{{Key: "a"}}}
 	reject := func(rows ...engine.ImageEmbed) {
 		t.Helper()
-		img := image.Program{Globals: 2, Variables: []bytecode.Variable[engine.Kind]{{Name: "s", Index: 0, Kind: engine.Text}}, Aggregates: []engine.ImageAggregate{{Index: 1, Kind: engine.Structure, Record: engine.ImageRecord{{Width: 1}}}}, Embedded: rows}
+		img := image.Program{
+			Target: "js/wasm", Globals: 3, Embedded: rows,
+			Variables: []bytecode.Variable[engine.Kind]{{Name: "s", Index: 0, Kind: engine.Text}},
+			Aggregates: []engine.ImageAggregate{
+				{Index: 1, Kind: engine.Structure, Record: engine.ImageRecord{{Width: 1}}},
+				{Index: 2, Kind: engine.ArrayOf(engine.Integer, 0)},
+			},
+		}
 		raw, err := image.Encode(token.NewFileSet(), &img)
 		if err != nil {
 			t.Fatal(err)
@@ -235,6 +261,7 @@ func TestImageBadEmbedded(t *testing.T) {
 	reject(scalar, scalar)
 	reject(tree, scalar)
 	reject(engine.ImageEmbed{Index: 2, Kind: engine.Text})
+	reject(engine.ImageEmbed{Index: 3, Kind: engine.Text})
 	reject(engine.ImageEmbed{Kind: engine.Integer})
 	reject(engine.ImageEmbed{Kind: engine.ByteSlice})
 	reject(engine.ImageEmbed{Kind: engine.Structure, Files: tree.Files})

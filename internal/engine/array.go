@@ -323,16 +323,13 @@ func (s *RecordShape) layout(elem Kind) storage.Layout {
 // Records are cloned for each instance. Arrays share immutable templates
 // until an indexed write or a live view requires private storage.
 type globalTemplate struct {
-	Kind  Kind
+	Variable
 	shape *RecordShape
 	zero  Slot
 }
 
 func (c *Code) AddAggregate(index Reg, k Kind, shape *RecordShape) {
-	if c.Aggregates == nil {
-		c.Aggregates = make(map[Reg]globalTemplate)
-	}
-	c.Aggregates[index] = globalTemplate{k, shape, k.templateSlot(shape)}
+	c.Aggregates = append(c.Aggregates, globalTemplate{Variable{index, k}, shape, k.templateSlot(shape)})
 }
 
 // The template is always immutable, including nested records inside arrays.

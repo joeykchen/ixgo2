@@ -17,9 +17,9 @@ func (p *Program) prepare(i *Instance, first int) {
 	if len(p.code.Aggregates) == 0 && len(p.code.Embedded) == 0 {
 		return
 	}
-	for index, t := range p.code.Aggregates {
-		if int(index) >= first {
-			i.globals[index] = storage.Copy(t.zero)
+	for _, t := range p.code.Aggregates {
+		if int(t.Index) >= first {
+			i.globals[t.Index] = storage.Copy(t.zero)
 		}
 	}
 	for _, file := range p.code.Embedded {
