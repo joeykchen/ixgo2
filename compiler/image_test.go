@@ -110,8 +110,10 @@ func BenchmarkBytecode(b *testing.B) {
 
 func TestImageEntryNames(t *testing.T) {
 	p, err := Compile("names.go", `package main
+var z string
+var a int
 func unused() {}
-func helper() int { return 41 }
+func helper() int { return a + len(z) + 41 }
 func Run() int { return helper()+1 }`, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -132,6 +134,13 @@ func Run() int { return helper()+1 }`, nil)
 	want := bytecode.Entries(map[string]engine.Reg{"Alias": 0, "Run": 0, "helper": 1})
 	if len(img.Functions) != 2 || !slices.Equal(img.Names, want) {
 		t.Fatalf("got %d functions and %v, want two functions and %v", len(img.Functions), img.Names, want)
+	}
+	vars := []bytecode.Variable[engine.Kind]{
+		{Name: "a", Index: 1, Kind: engine.Integer},
+		{Name: "z", Index: 0, Kind: engine.Text},
+	}
+	if !slices.Equal(img.Variables, vars) {
+		t.Fatalf("variables = %v, want %v", img.Variables, vars)
 	}
 	again, err := runtime.MarshalEntryPoints(p, "Alias")
 	if err != nil || !bytes.Equal(data, again) {
