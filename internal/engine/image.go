@@ -171,10 +171,7 @@ func (img *ProgramImage) initProgram(fs *token.FileSet, header [bytecode.HeaderS
 		}
 		p.code.Globals[v.Name] = Variable{v.Index, v.Kind}
 	}
-	if err := img.restoreAggregates(p); err != nil {
-		return nil, err
-	}
-	if err := img.restoreEmbedded(p); err != nil {
+	if err := img.restoreGlobals(p); err != nil {
 		return nil, err
 	}
 	for _, v := range img.Names {

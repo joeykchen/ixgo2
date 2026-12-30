@@ -3,9 +3,9 @@ package engine
 import (
 	"cmp"
 	"fmt"
-	"maps"
 	"math"
 	"slices"
+	"sort"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
@@ -264,9 +264,8 @@ func (img *ProgramImage) saveAggregates(p *Program) error {
 		return nil
 	}
 	img.Aggregates = make([]ImageAggregate, 0, len(p.code.Aggregates))
-	for _, index := range slices.Sorted(maps.Keys(p.code.Aggregates)) {
-		t := p.code.Aggregates[index]
-		v := ImageAggregate{Index: index, Kind: t.Kind}
+	for _, t := range p.code.Aggregates {
+		v := ImageAggregate{Index: t.Index, Kind: t.Kind}
 		if t.shape != nil {
 			var err error
 			if v.Kind.IsArray() && v.Kind.ArrayLen() == 0 {
@@ -281,12 +280,20 @@ func (img *ProgramImage) saveAggregates(p *Program) error {
 		}
 		img.Aggregates = append(img.Aggregates, v)
 	}
+	// A later REPL import can precede older slots. Avoid allocating a swapper for ordered rows.
+	less := func(i, j int) bool { return img.Aggregates[i].Index < img.Aggregates[j].Index }
+	if !sort.SliceIsSorted(img.Aggregates, less) {
+		sort.Slice(img.Aggregates, less)
+	}
 	return nil
 }
 
-func (img *ProgramImage) restoreAggregates(p *Program) error {
+func (img *ProgramImage) restoreGlobals(p *Program) error {
+	n := min(len(img.Aggregates), p.code.GlobalCount)
+	p.code.Aggregates = make([]globalTemplate, 0, n)
+	bySlot := make(map[Reg]Reg, n)
 	last := -1
-	for _, v := range img.Aggregates {
+	for j, v := range img.Aggregates {
 		if int(v.Index) <= last || int(v.Index) >= p.code.GlobalCount {
 			return fmt.Errorf("ixgo2: invalid aggregate global %d", v.Index)
 		}
@@ -300,14 +307,15 @@ func (img *ProgramImage) restoreAggregates(p *Program) error {
 			return err
 		}
 		p.code.AddAggregate(v.Index, k, shape)
+		bySlot[v.Index] = Reg(j) // Strict slot order guarantees j <= int(v.Index).
 	}
 	for name, g := range p.code.Globals {
-		t, ok := p.code.Aggregates[g.Index]
-		if ok != (g.Kind == Structure || g.Kind.IsArray()) || ok && t.Kind != g.Kind {
+		i, ok := bySlot[g.Index]
+		if ok != (g.Kind == Structure || g.Kind.IsArray()) || ok && p.code.Aggregates[i].Kind != g.Kind {
 			return fmt.Errorf("ixgo2: invalid aggregate layout for %s", name)
 		}
 	}
-	return nil
+	return img.restoreEmbedded(p, bySlot)
 }
 
 type ImageEmbed struct {
@@ -329,7 +337,7 @@ func (img *ProgramImage) saveEmbedded(p *Program) {
 	slices.SortFunc(img.Embedded, func(a, b ImageEmbed) int { return cmp.Compare(a.Index, b.Index) })
 }
 
-func (img *ProgramImage) restoreEmbedded(p *Program) error {
+func (img *ProgramImage) restoreEmbedded(p *Program, bySlot map[Reg]Reg) error {
 	if len(img.Embedded) == 0 {
 		return nil
 	}
@@ -339,20 +347,23 @@ func (img *ProgramImage) restoreEmbedded(p *Program) error {
 	last := -1
 	for _, row := range img.Embedded {
 		idx := row.Index
-		if int(idx) <= last || int(idx) >= p.code.GlobalCount || p.code.Aggregates[idx].Kind.IsArray() {
+		var t globalTemplate
+		if j, ok := bySlot[idx]; ok {
+			t = p.code.Aggregates[j]
+		}
+		if int(idx) <= last || int(idx) >= p.code.GlobalCount || t.Kind.IsArray() {
 			return fmt.Errorf("ixgo2: invalid embedded global %d", idx)
 		}
 		last = int(idx)
 		kinds[idx] = row.Kind
 		e := EmbeddedFile{Target: Variable{idx, row.Kind}, Data: row.Data}
-		shape := p.code.Aggregates[idx].shape
 		switch row.Kind {
 		case Text, ByteSlice:
-			if shape != nil || len(row.Files) != 0 {
+			if t.shape != nil || len(row.Files) != 0 {
 				return fmt.Errorf("ixgo2: invalid embedded scalar %d", idx)
 			}
 		case Structure:
-			if shape == nil || len(shape.Zero) != 1 || shape.Zero[0].X != nil || row.Data != "" || len(row.Files) == 0 {
+			if t.shape == nil || len(t.shape.Zero) != 1 || t.shape.Zero[0].X != nil || row.Data != "" || len(row.Files) == 0 {
 				return fmt.Errorf("ixgo2: invalid embedded FS %d", idx)
 			}
 			tree, err := row.restoreTree()
