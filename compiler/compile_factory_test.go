@@ -19,20 +19,14 @@ func TestNewCodeInitializesCoreTables(t *testing.T) {
 }
 
 func TestNewCodeInitializesExposedSymbols(t *testing.T) {
-	p := newCode(token.NewFileSet(), "js/wasm", engine.LoadOptions{}, true)
-	if p.Symbols == nil {
-		t.Fatal("newCode omitted exposed symbols")
-	}
-	if p.Symbols.Methods == nil || p.Symbols.Declarations == nil || p.Symbols.Constants == nil ||
-		p.Symbols.Types == nil || p.Symbols.Aliases == nil {
+	s := newCode(token.NewFileSet(), "js/wasm", engine.LoadOptions{}, true).Symbols
+	if s == nil || s.Methods == nil || s.Declarations == nil || s.Constants == nil ||
+		s.Types == nil || s.Aliases == nil {
 		t.Fatal("newCode omitted exposed symbol tables")
 	}
-}
-
-func TestNewHostSymbolsAreIndependent(t *testing.T) {
-	a, b := newHostSymbols(), newHostSymbols()
-	a.Aliases["x"] = "y"
-	if _, ok := b.Aliases["x"]; ok {
-		t.Fatal("newHostSymbols reused the alias table")
+	s.Aliases["x"] = "y"
+	other := newCode(token.NewFileSet(), "js/wasm", engine.LoadOptions{}, true).Symbols
+	if _, ok := other.Aliases["x"]; ok {
+		t.Fatal("newCode reused the alias table")
 	}
 }
