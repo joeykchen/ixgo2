@@ -233,6 +233,8 @@ type Box[T any] struct{ Item w.Item; ID _widgets; Value T }
 func TestSourcePackageDeclarationScope(t *testing.T) {
 	const hidden = "type id int; func F(id) id"
 	const nested = "type id int; type node struct{ Next *node; Value id }; var Root *node"
+	const record = "type id int; type S struct{ V id `json:\"v\"` }"
+	const constraint = "type id int; type Box[T interface{ Read() struct{ V id `json:\"v\"` } }] []T"
 	checkSourceDeclarations(t, []sourceDeclarationCase{
 		{"ordinary shadow", "type ID int", "type int = string; type ID int", false},
 		{"generic shadow", "type Box[T any] struct{ V int }", "type int = string; type Box[T any] struct{ V int }", false},
@@ -241,6 +243,8 @@ func TestSourcePackageDeclarationScope(t *testing.T) {
 		{"API shadow", "type int string; func F(int) int", "func F(v int) int {return v}", false},
 		{"private argument", hidden, "type id string; func F(v id) id { return v }", false},
 		{"recursive", nested, nested, true},
+		{"ordinary tags", record, strings.Replace(record, "json", "xml", 1), true},
+		{"constraint tags", constraint, strings.Replace(constraint, "json", "xml", 1), false},
 		{"private field", nested, strings.Replace(nested, "id int", "id string", 1), false},
 		{"private term", "type id int; type Box[T id] []T", "type id string; type Box[U id] []U", false},
 		{"private constraint", "type c interface{~int}; type Box[T interface{c}] []T", "type c interface{~string}; type Box[U interface{c}] []U", false},
