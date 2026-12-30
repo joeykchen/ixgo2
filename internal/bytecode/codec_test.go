@@ -1,6 +1,7 @@
 package bytecode
 
 import (
+	"bytes"
 	"encoding/binary"
 	"go/token"
 	"math"
@@ -130,7 +131,23 @@ func TestImageDepth(t *testing.T) {
 
 func TestOrdinarySliceStorage(t *testing.T) {
 	type ids []uint16
-	r := newReader([]byte{0, 1, 2, 42})
+	data := []byte{0, 1, 2, 42}
+	w := newWriter()
+	w.bytesLeft = 2
+	for _, x := range []ids{nil, {}, {42}} {
+		for i := range WriteSlice(w, &x) {
+			WriteUnsigned(w, &x[i])
+		}
+		w.End()
+	}
+	if !bytes.Equal(w.data, data) || w.bytesLeft != 0 {
+		t.Fatalf("encoded %x with %d bytes left", w.data, w.bytesLeft)
+	}
+	if err := attempt(func() { WriteSlice(w, &ids{7}) }); err != errLimit || !bytes.Equal(w.data, append(data, 2)) {
+		t.Fatalf("over budget: wrote %x, got %v", w.data, err)
+	}
+
+	r := newReader(data)
 	read := func(x ids) ids {
 		for i := range ReadSlice(r, &x) {
 			ReadUnsigned(r, &x[i])

@@ -115,30 +115,34 @@ func WriteTarget[T any](c *Writer, x **T) {
 	c.reserve(1, unsafe.Sizeof(**x))
 }
 
-func writeCount[S ~[]E, E any](c *Writer, x *S, limit int) int {
-	if *x == nil {
+func writeCount[E any](c *Writer, limit int, x []E) int {
+	return c.count(limit, len(x), unsafe.Sizeof(x[0]), x != nil)
+}
+
+// Share the length encoding and budget checks across all element types.
+func (c *Writer) count(limit, n int, width uintptr, present bool) int {
+	if !present {
 		c.number(0)
 		return 0
 	}
-	n := len(*x)
 	c.number(uint64(n) + 1)
 	if n > limit || n > maxImageBytes-len(c.data) {
 		panic(errLimit)
 	}
-	c.reserve(n, unsafe.Sizeof((*x)[0]))
+	c.reserve(n, width)
 	return n
 }
 
 func WriteSlice[S ~[]E, E any](c *Writer, x *S) int {
-	return writeCount(c, x, c.beginList(maxNodes))
+	return writeCount(c, c.beginList(maxNodes), *x)
 }
 
 func WriteIndexed[E any](c *Writer, x *Table[E]) int {
-	return writeCount(c, x, c.beginList(maxEntries))
+	return writeCount(c, c.beginList(maxEntries), *x)
 }
 
 func writePacked[E any](c *Writer, x *[]E, minBytes int) {
-	n := writeCount(c, x, c.beginPacked())
+	n := writeCount(c, c.beginPacked(), *x)
 	c.nodesLeft -= n
 	c.grow(n * minBytes)
 }
@@ -172,7 +176,7 @@ func (c *Writer) Positions(x *[]token.Pos) {
 
 func (c *Writer) Blob(x *[]byte) {
 	c.visit()
-	writeCount(c, x, maxImageBytes)
-	c.grow(len(*x))
+	n := writeCount(c, maxImageBytes, *x)
+	c.grow(n)
 	c.data = append(c.data, (*x)...)
 }
