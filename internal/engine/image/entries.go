@@ -73,18 +73,23 @@ func (x *functionIndex) collect(p *engine.Program, entries []string) (*Program, 
 	// may contain process-local operations and must never be snapshotted.
 	img.Functions = make([]engine.FunctionImage, 0, len(x.order))
 	for start := 0; start < len(x.order); {
-		batch := x.order[start:]
-		if err := img.Append(batch); err != nil {
+		first := len(img.Functions)
+		if err := img.Append(x.order[start:]); err != nil {
 			return nil, err
 		}
+		batch := img.Functions[first:]
 		if x.ids != nil {
-			for id := start; id < len(img.Functions); id++ {
-				if err := x.rewrite(id, &img.Functions[id]); err != nil {
+			for i := range batch {
+				if err := x.rewrite(start+i, &batch[i]); err != nil {
 					return nil, err
 				}
 			}
 		}
-		start = len(img.Functions)
+		start += len(batch)
+		if x.report != nil {
+			// Parent IDs follow x.order. Only publication needs prior batches.
+			img.Functions = img.Functions[:0]
+		}
 	}
 	// Reports stop after discovery. Memo eligibility and sorted lookup
 	// tables affect the image only, never the retained set.
