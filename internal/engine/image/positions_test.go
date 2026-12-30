@@ -53,8 +53,8 @@ func TestFileSetSnapshot(t *testing.T) {
 	}
 }
 
-// The location window is shared with a live function before encoding.
-// A debug declaration can be the sole reference to another source file.
+// The first edit to the borrowed references moves only a signature.
+// Its other use belongs to the next function.
 func TestSnapshotPositionOrder(t *testing.T) {
 	files := token.NewFileSet()
 	first := files.AddFile("first.go", -1, 12)
@@ -69,19 +69,25 @@ func TestSnapshotPositionOrder(t *testing.T) {
 		Params:  []bytecode.DebugField{{Pos: decl.Pos(8), Name: "x", Basic: 2}},
 		Results: []bytecode.DebugField{{Pos: decl.Pos(15), Basic: 2}},
 	}
-	img := Program{Functions: []engine.FunctionImage{{
-		Entry: first.Pos(3), Locations: locations,
-		Refs: []engine.DebugRef{
-			{Decl: decl.Pos(4), Pos: body.Pos(10), Signature: sig},
-			{Decl: decl.Pos(4), Pos: body.Pos(18), Signature: sig},
-		},
-	}}}
+	refs := []engine.DebugRef{
+		{Pos: first.Pos(4)},
+		{Decl: first.Pos(1), Pos: first.Pos(5), Signature: sig},
+		{Decl: decl.Pos(4), Pos: body.Pos(10), Signature: sig},
+	}
+	originalRefs := slices.Clone(refs)
+	img := Program{Functions: []engine.FunctionImage{
+		{Entry: first.Pos(3), Locations: locations, Refs: refs[:2]},
+		{Refs: refs[2:]},
+	}}
 	data, err := encodeSnapshot(files, &img)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(locations, original) {
 		t.Fatal("modified live instruction locations")
+	}
+	if !slices.Equal(refs, originalRefs) {
+		t.Fatal("modified live debug references")
 	}
 	var got Program
 	out, err := Decode(data, &got)
@@ -101,16 +107,20 @@ func TestSnapshotPositionOrder(t *testing.T) {
 		}
 	}
 	check(first.Pos(3), fn.Entry)
-	check(decl.Pos(4), fn.Refs[0].Decl)
-	check(body.Pos(10), fn.Refs[0].Pos)
+	check(first.Pos(4), fn.Refs[0].Pos)
+	a, b := fn.Refs[1], got.Functions[1].Refs[0]
+	check(first.Pos(1), a.Decl)
+	check(first.Pos(5), a.Pos)
+	check(decl.Pos(4), b.Decl)
+	check(body.Pos(10), b.Pos)
 	if sig.Params[0].Pos != decl.Pos(8) || sig.Results[0].Pos != decl.Pos(15) {
 		t.Fatal("modified live signature")
 	}
-	if fn.Refs[0].Signature != fn.Refs[1].Signature {
-		t.Fatal("remapping duplicated a shared signature")
+	if a.Signature == nil || a.Signature != b.Signature {
+		t.Fatal("lost shared signature during remapping")
 	}
-	check(decl.Pos(8), fn.Refs[0].Signature.Params[0].Pos)
-	check(decl.Pos(15), fn.Refs[0].Signature.Results[0].Pos)
+	check(decl.Pos(8), a.Signature.Params[0].Pos)
+	check(decl.Pos(15), a.Signature.Results[0].Pos)
 	for j, pos := range original {
 		check(pos, fn.Locations[j])
 	}

@@ -82,20 +82,18 @@ func Snapshot(p *Program) (*snapshot, error) {
 // Append saves one batch in discovery order, sharing backing arrays across
 // the batch. Never copy live adapters or the optimized instruction stream.
 func (img *snapshot) Append(batch []*Function) error {
-	var hosts, lits, refs, captures, signatures int
+	var hosts, lits, captures, signatures int
 	for _, f := range batch {
 		if f.Module != img.program || len(f.Calls) != len(f.CallPlans) || slices.ContainsFunc(f.CallPlans, HostCallPlan.local) {
 			return fmt.Errorf("ixgo2: %s requires process-local operations", f.Name)
 		}
 		hosts += len(f.CallPlans)
 		lits += len(f.Literals)
-		refs += len(f.Refs)
 		captures += len(f.Captures)
 		signatures += f.signatureSlots()
 	}
 	calls := make([]HostCall, hosts)
 	literals := make([]ImageLiteral, lits)
-	debug := make([]DebugRef, refs)
 	cells := make([][2]Reg, captures)
 	ids := make([]int, signatures)
 	start := len(img.Functions)
@@ -111,8 +109,6 @@ func (img *snapshot) Append(batch []*Function) error {
 		if err := out.save(f, img.bound); err != nil {
 			return err
 		}
-		out.Refs = optionalWindow(&debug, len(f.Refs))
-		copy(out.Refs, f.Refs)
 	}
 	return nil
 }
@@ -153,6 +149,10 @@ func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool) error {
 	out.Name, out.Qualified, out.Entry = f.Name, f.Qualified, f.Entry
 	out.Size, out.BodyEnd, out.RangeCell = f.Size, f.BodyEnd, f.RangeCell
 	out.Params, out.Results, out.Locations = f.Params, f.Results, f.Locations
+	// Borrow references like locations, keeping empty lists absent on the wire.
+	if len(f.Refs) != 0 {
+		out.Refs = slices.Clip(f.Refs)
+	}
 	out.Memo, out.Atomic, out.Variadic = f.Memo, f.Atomic, f.Variadic
 	out.MethodWrap, out.HostWrap = f.MethodWrap, f.HostWrap
 	for j := range f.CallPlans {

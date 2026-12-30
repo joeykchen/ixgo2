@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
 var (
@@ -124,9 +125,19 @@ func (m *sourceMap) signature(s *bytecode.DebugSignature) *bytecode.DebugSignatu
 	return mapped
 }
 
+// Reserve one block for the remaining functions on the first reference edit.
+func newRefBuffer(funcs []engine.FunctionImage) []engine.DebugRef {
+	total := 0
+	for i := range funcs {
+		total += len(funcs[i].Refs)
+	}
+	return make([]engine.DebugRef, total)
+}
+
 func encodeSnapshot(files *token.FileSet, img *Program) ([]byte, error) {
 	m := sourceMap{files: files, prefix: 1}
 	limit := files.Base()
+	var refs []engine.DebugRef
 	for j := range img.Functions {
 		fn := &img.Functions[j]
 		fn.Entry = m.position(fn.Entry)
@@ -134,12 +145,24 @@ func encodeSnapshot(files *token.FileSet, img *Program) ([]byte, error) {
 			return Encode(files, img)
 		}
 		fn.Locations, _ = remapPositions(&m, fn.Locations, func(p *token.Pos) *token.Pos { return p })
-		for i := range fn.Refs {
-			r := &fn.Refs[i]
+		for i, r := range fn.Refs {
 			r.Pos, r.Decl = m.position(r.Pos), m.position(r.Decl)
 			if r.Signature != nil {
 				r.Signature = m.signature(r.Signature)
 			}
+			if refs == nil {
+				src := &fn.Refs[i]
+				if r.Pos == src.Pos && r.Decl == src.Decl && r.Signature == src.Signature {
+					continue
+				}
+				// Only this function's unchanged prefix needs copying.
+				refs = newRefBuffer(img.Functions[j:])
+				copy(refs, fn.Refs[:i])
+			}
+			refs[i] = r
+		}
+		if n := len(fn.Refs); refs != nil && n != 0 {
+			fn.Refs, refs = refs[:n:n], refs[n:]
 		}
 	}
 	if m.used == nil {
