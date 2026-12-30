@@ -32,24 +32,24 @@ type MapLayout struct {
 }
 
 func MapOf[K MapScalar, V any]() MapLayout {
-	entries := func(x any) map[K]V { return MapEntries[K, V](x) }
+	// Call MapEntries directly so the operations and host adapters avoid capturing a helper.
 	return MapLayout{
 		Zero: map[K]V(nil),
 		Make: func(n int) any { return make(map[K]V, n) },
 		Lookup: func(x any, key Slot) (out Slot, ok bool) {
-			v, ok := entries(x)[unpackMapValue[K](&key)]
+			v, ok := MapEntries[K, V](x)[unpackMapValue[K](&key)]
 			putMapValue(&out, &v)
 			return out, ok
 		},
 		Put: func(x any, key, value Slot) {
-			MapPut(entries(x), unpackMapValue[K](&key), unpackMapValue[V](&value))
+			MapPut(MapEntries[K, V](x), unpackMapValue[K](&key), unpackMapValue[V](&value))
 		},
-		Delete:   func(x any, key Slot) { delete(entries(x), unpackMapValue[K](&key)) },
-		Len:      func(x any) int { return len(entries(x)) },
-		Clear:    func(x any) { clear(entries(x)) },
-		Snapshot: func(x any) any { return maps.Clone(entries(x)) },
+		Delete:   func(x any, key Slot) { delete(MapEntries[K, V](x), unpackMapValue[K](&key)) },
+		Len:      func(x any) int { return len(MapEntries[K, V](x)) },
+		Clear:    func(x any) { clear(MapEntries[K, V](x)) },
+		Snapshot: func(x any) any { return maps.Clone(MapEntries[K, V](x)) },
 		Range: func(x any, out MapOutputs, body vm.ValueLoop, left int) int {
-			for k, v := range entries(x) {
+			for k, v := range MapEntries[K, V](x) {
 				out.OK.PutBool(true)
 				if out.Key != nil {
 					putMapValue(out.Key, &k)
@@ -65,9 +65,9 @@ func MapOf[K MapScalar, V any]() MapLayout {
 		Bind: func(x any) vm.Adapter {
 			switch f := x.(type) {
 			case func(map[K]V) int:
-				return func(r []Slot, d, a, _ uint16) { r[d].PutInt(f(entries(r[a].X))) }
+				return func(r []Slot, d, a, _ uint16) { r[d].PutInt(f(MapEntries[K, V](r[a].X))) }
 			case func(map[K]V):
-				return func(r []Slot, _, a, _ uint16) { f(entries(r[a].X)) }
+				return func(r []Slot, _, a, _ uint16) { f(MapEntries[K, V](r[a].X)) }
 			}
 			return nil
 		},
