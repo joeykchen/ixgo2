@@ -72,14 +72,37 @@ func TestBuilderEditor(t *testing.T) {
 	}
 }
 
+func expectHookPanic(t *testing.T, want any, call func()) {
+	t.Helper()
+	defer func() {
+		if got := recover(); got != want {
+			t.Fatalf("panic = %v, want %v", got, want)
+		}
+	}()
+	call()
+}
+
+func TestBuilderNewHostPanic(t *testing.T) {
+	calls := 0
+	b := xgo.Builder[int]{NewHost: func() xgo.Host { calls++; panic(fs.ErrPermission) }}
+	dir := fstest.MapFS{"main.xgo": {Data: []byte("println 42")}}
+	expectHookPanic(t, fs.ErrPermission, func() { b.ReadFiles(dir) })
+	if files, err := b.ReadFiles(dir); err == nil || files != nil || calls != 1 {
+		t.Fatalf("after NewHost panic: files %v, error %v, calls %d", files, err, calls)
+	}
+}
+
 func TestEditorCheckOnReuse(t *testing.T) {
 	var checks, options, wraps int
 	b := xgo.Builder[int]{
 		NewHost: func() xgo.Host { return xgo.Host{} },
 		Check: func(files map[string][]byte) error {
 			checks++
-			if len(files["asset"]) == 0 {
+			switch string(files["asset"]) {
+			case "":
 				return fs.ErrInvalid
+			case "bad":
+				panic("bad asset")
 			}
 			return nil
 		},
@@ -103,6 +126,9 @@ func TestEditorCheckOnReuse(t *testing.T) {
 	edit("new", true, 1, nil)
 	edit("", true, 0, fs.ErrInvalid)
 	edit("old", false, 2, nil)
+	files["asset"] = []byte("bad")
+	expectHookPanic(t, "bad asset", func() { editor.Compile(files) })
+	edit("old", false, 3, nil)
 }
 
 func TestBuilderRelease(t *testing.T) {

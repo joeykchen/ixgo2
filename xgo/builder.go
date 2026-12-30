@@ -17,21 +17,32 @@ import (
 // Wrap adapts the result without running the program. Only Open, Compile
 // and editor builds need it. ReadFiles, Publish and Write leave it unused.
 //
+// A panic from NewHost propagates to the caller. Subsequent builds return
+// an error without retrying NewHost.
+//
 // Set the fields before first use. Do not copy a Builder after first use.
 type Builder[T any] struct {
 	NewHost func() Host
 	Check   func(map[string][]byte) error
 	Wrap    func(*ixgo2.Program) T
 
-	once sync.Once
-	base Host
+	once  sync.Once
+	ready bool
+	base  Host
 }
 
 func (b *Builder[T]) host(opts []Option) (*Host, error) {
 	if b == nil || b.NewHost == nil {
 		return nil, errors.New("xgo: builder requires NewHost")
 	}
-	b.once.Do(func() { b.base = b.NewHost() })
+	// Once also completes on panic. A zero Host is a valid result.
+	b.once.Do(func() {
+		b.base = b.NewHost()
+		b.ready = true
+	})
+	if !b.ready {
+		return nil, errNewHostFailed
+	}
 	if len(opts) == 0 {
 		return &b.base, nil
 	}
@@ -114,10 +125,17 @@ func (e *Editor[T]) Matches(files map[string][]byte) bool {
 func (e *Editor[T]) Compile(files map[string][]byte) (T, error) {
 	var zero T
 	if e.Matches(files) {
+		// Evict on error or panic without saving an extra copy of T on every hit.
+		checked := false
+		defer func() {
+			if !checked {
+				e.program, e.matches = zero, nil
+			}
+		}()
 		if err := e.builder.check(files); err != nil {
-			e.program, e.matches = zero, nil
 			return zero, err
 		}
+		checked = true
 		return e.program, nil
 	}
 	e.program, e.matches = zero, nil
@@ -127,7 +145,10 @@ func (e *Editor[T]) Compile(files map[string][]byte) (T, error) {
 	return e.builder.build(files, e.opts, e)
 }
 
-var errMissingWrap = errors.New("xgo: builder requires Wrap to return a program")
+var (
+	errNewHostFailed = errors.New("xgo: builder NewHost did not complete")
+	errMissingWrap   = errors.New("xgo: builder requires Wrap to return a program")
+)
 
 func (b *Builder[T]) build(files map[string][]byte, opts []Option, e *Editor[T]) (T, error) {
 	var zero T
