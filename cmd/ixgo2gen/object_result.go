@@ -225,6 +225,11 @@ func (o *groupEmitter) resultImplementations(t types.Type, handle string) ([]str
 // Concrete and interface results share a per-instance identity index.
 func (o *groupEmitter) bindResultHandle(t types.Type, handle string) error {
 	o.used[handle] = true
+	// A wrapper for *T is keyed by T, so a value result T still needs validation.
+	isInterface := types.IsInterface(t)
+	if isInterface && o.stub.wrapped[handle] {
+		return nil
+	}
 	concrete, err := o.resultImplementations(t, handle)
 	if err != nil {
 		return err
@@ -237,7 +242,7 @@ func (o *groupEmitter) bindResultHandle(t types.Type, handle string) error {
 			return err
 		}
 	}
-	if types.IsInterface(t) && !o.stub.wrapped[handle] {
+	if isInterface {
 		return o.interfaceResult(handle, t, concrete)
 	}
 	return nil

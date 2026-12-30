@@ -122,8 +122,11 @@ func TestHandleResultGrants(t *testing.T) {
  func (*Entry) Reset()
  func Get() *Entry
  func Find() Named
+ func Again() (Named, Named)
+ func ByValue() Entry
  func Pair() (*Entry,bool)
  `, nil)
+	imports := xgofront.Packages{path: pkg}
 	for _, test := range []struct {
 		name, handle string
 		obj          objectBinding
@@ -140,9 +143,22 @@ func TestHandleResultGrants(t *testing.T) {
 			group.Objects = map[string]objectBinding{"Entry": test.obj}
 		}
 		m := newManifest("host", group)
-		if _, err := m.generateBindings(xgofront.Packages{path: pkg}, nil); err == nil || !strings.Contains(err.Error(), test.want) {
+		if _, err := m.generateBindings(imports, nil); err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("%s: got %v, want %q", test.name, err, test.want)
 		}
+	}
+
+	// HandleMethods declares Named before Find needs its first result wrapper.
+	first := packageBindings{Path: path, Names: []string{"Find"},
+		Objects: map[string]objectBinding{"Entry": {Interface: "Named", HandleMethods: []string{"Name"}}}}
+	again := packageBindings{Path: path, Names: []string{"Again"}, Handles: []string{"Named"}}
+	src, err := newManifest("host", first, again).generateBindings(imports, nil)
+	if err != nil || bytes.Count(src, []byte("func ixgenWrapNamed(")) != 1 {
+		t.Fatalf("expected one shared Named wrapper, got %v\n%s", err, src)
+	}
+	value := packageBindings{Path: path, Names: []string{"ByValue"}, Handles: []string{"Entry"}}
+	if _, err := newManifest("host", first, value).generateBindings(imports, nil); err == nil || !strings.Contains(err.Error(), "got Entry") {
+		t.Fatalf("expected a rejected Entry value after wrapping *Entry, got %v", err)
 	}
 }
 
