@@ -79,42 +79,44 @@ func TableSignature(t reflect.Type, name, path string) reflect.Type {
 // Recompute the permitted set on reload using the current host registrations.
 // The synthetic name cannot collide with a Go identifier.
 func ContractMethods(b map[string]any) map[string]reflect.Method {
-	interfaces := contractTypes(b, func(t reflect.Type) bool {
-		return t.Kind() == reflect.Interface && t.NumMethod() > 0 && t.PkgPath() != ""
-	})
+	// Multiple binding names can refer to the same interface or record.
+	interfaces := make(map[reflect.Type]bool)
+	for _, v := range b {
+		t, ok := v.(reflect.Type)
+		if ok && t.Kind() == reflect.Interface && t.NumMethod() > 0 && t.PkgPath() != "" {
+			interfaces[t] = true
+		}
+	}
 	if len(interfaces) == 0 {
 		return nil
 	}
 	out := make(map[string]reflect.Method)
-	for _, t := range contractTypes(b, func(t reflect.Type) bool {
-		return t.Kind() == reflect.Struct && Reflected.Accepts(t, true)
-	}) {
+	seen := make(map[reflect.Type]bool)
+	for _, v := range b {
+		t, ok := v.(reflect.Type)
+		if !ok || t.Kind() != reflect.Struct || seen[t] {
+			continue
+		}
+		seen[t] = true
 		ptr := reflect.PointerTo(t)
-		for _, iface := range interfaces {
+		if ptr.NumMethod() == 0 || !Reflected.Accepts(t, true) {
+			continue
+		}
+		for iface := range interfaces {
 			if !ptr.Implements(iface) {
 				continue
 			}
-			for f := range iface.Methods() {
-				method, ok := contractMethod(t, ptr, f.Name)
+			for i := range iface.NumMethod() {
+				name := iface.Method(i).Name
+				method, ok := contractMethod(t, ptr, name)
 				if ok && method.IsExported() {
-					key := "#" + t.PkgPath() + "." + t.Name() + "." + f.Name
+					key := "#" + t.PkgPath() + "." + t.Name() + "." + name
 					out[key] = method
 				}
 			}
 		}
 	}
 	return out
-}
-
-func contractTypes(b map[string]any, include func(reflect.Type) bool) []reflect.Type {
-	var types []reflect.Type
-	for _, v := range b {
-		t, ok := v.(reflect.Type)
-		if ok && include(t) {
-			types = append(types, t)
-		}
-	}
-	return types
 }
 
 func contractMethod(value, pointer reflect.Type, name string) (reflect.Method, bool) {

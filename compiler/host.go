@@ -570,6 +570,9 @@ func adapterNames() importedNames {
 // Registering a record alone does not expose its methods. An explicitly
 // registered interface authorizes just its method set on matching records.
 func (c *compiler) bindHostMethods(m importedNames, supplied runtime.Bindings) {
+	if len(m.named) == 0 {
+		return
+	}
 	methods := engine.ContractMethods(supplied)
 	for _, key := range hostabi.SortedNames(methods) {
 		method := methods[key]

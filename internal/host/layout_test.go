@@ -124,6 +124,13 @@ func TestContractReceivers(t *testing.T) {
 		t.Fatal("exposed methods without a contract")
 	}
 	bindings["Contract"] = reflect.TypeFor[contract]()
+	collect := func() { ContractMethods(bindings) }
+	before := testing.AllocsPerRun(20, collect)
+	bindings["OtherCounter"] = typ
+	bindings["OtherContract"] = bindings["Contract"]
+	if after := testing.AllocsPerRun(20, collect); after > before {
+		t.Fatalf("aliases increased method collection from %v to %v allocations", before, after)
+	}
 	methods := ContractMethods(bindings)
 	prefix := "#" + typ.PkgPath() + ".Counter."
 	if len(methods) != 2 || methods[prefix+"Count"].Type != reflect.TypeOf(Counter.Count) || methods[prefix+"Reset"].Type != reflect.TypeOf((*Counter).Reset) {
