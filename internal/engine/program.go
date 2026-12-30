@@ -326,6 +326,9 @@ func (i *Instance) initialize(incremental bool, mode exitMode) error {
 }
 
 func (p *Program) functionID(name string) (Reg, bool) {
+	if p == nil {
+		return 0, false
+	}
 	id, ok := p.code.Names[p.code.Symbols.Key(name)]
 	return id, ok
 }
@@ -333,9 +336,6 @@ func (p *Program) functionID(name string) (Reg, bool) {
 // HasFunction reports whether name resolves to a function entry.
 // Bind additionally checks that its signature is callable by the host.
 func (p *Program) HasFunction(name string) bool {
-	if p == nil {
-		return false
-	}
 	_, ok := p.functionID(name)
 	return ok
 }
