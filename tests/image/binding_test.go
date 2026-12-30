@@ -12,6 +12,28 @@ import (
 	x "github.com/joeykchen/ixgo2/runtime"
 )
 
+func TestPublishWithoutNativeExports(t *testing.T) {
+	calls := 0
+	opt := compiler.Options{ScalarType: func(string, string, reflect.Type) reflect.Type {
+		calls++
+		return nil
+	}}
+	const src = "package main; type Count int; var N Count; func Run() Count { return N }"
+	p, err := opt.CompileFiles(map[string]string{"main.go": src}, nil)
+	if err != nil || calls != 1 {
+		t.Fatal(err, calls)
+	}
+	h := x.Host{Entries: []string{"Run"}}
+	first, err := x.Publish(p, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := x.Publish(first.Linked, h)
+	if err != nil || !slices.Equal(first.Data, again.Data) || !reflect.DeepEqual(first.Manifest, again.Manifest) {
+		t.Fatalf("republished image %s as %s: %v", first.Manifest.ImageID, again.Manifest.ImageID, err)
+	}
+}
+
 func TestImageScalarBinding(t *testing.T) {
 	const src = `package time
  type Weekday int

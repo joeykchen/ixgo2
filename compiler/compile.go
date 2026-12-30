@@ -231,7 +231,6 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	}}
 	if c.ScalarType != nil || c.StructType != nil || len(c.Named) != 0 || len(c.BindingTypes.Values) != 0 {
 		c.bindingCache = make(map[*types.TypeName]*engine.NativeBinding)
-		p.Exports = engine.NewNativeExports()
 	}
 	if step != nil {
 		p.GlobalCount = step.globalCount
