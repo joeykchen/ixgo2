@@ -221,24 +221,22 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 	case !bindingScalar(underlying):
 		return nil
 	}
+	var bound *engine.NativeBinding
 	if w != nil {
 		if w.Record && !w.Matches(fields) {
 			c.fail(obj.Pos(), "invalid value layout %s", key)
 		}
-		bound := &engine.NativeBinding{Typ: w.Type, Adapter: w}
-		c.bindingCache[obj] = bound
-		return bound
-	}
-	typ, err := c.BindingTypes.Resolve(path, obj.Name(), k.NativeType(), fields)
-	if err != nil {
+		bound = &engine.NativeBinding{Typ: w.Type, Adapter: w}
+	} else if typ, err := c.BindingTypes.Resolve(path, obj.Name(), k.NativeType(), fields); err != nil {
 		c.fail(obj.Pos(), "%v", err)
-	}
-	var bound *engine.NativeBinding
-	if typ != nil {
+	} else if typ != nil {
 		bound = &engine.NativeBinding{Typ: typ}
 		if k != engine.Structure {
 			c.inputs.scalars = append(c.inputs.scalars, obj)
 		}
+	}
+	if bound != nil && c.p.Exports == nil {
+		c.p.Exports = engine.NewNativeExports()
 	}
 	c.bindingCache[obj] = bound
 	return bound
