@@ -14,10 +14,20 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
+func TestImageEmptyHostSymbols(t *testing.T) {
+	img, err := Snapshot(newProgram(Code{Files: token.NewFileSet(), Symbols: NewHostSymbols(0, 0)}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := img.Symbols; s == nil || s.ReflectionOnly || s.Declarations != nil || s.Aliases != nil {
+		t.Fatalf("empty host symbols = %+v", s)
+	}
+}
+
 func TestImageConstantDecoder(t *testing.T) {
 	// A missing decoder must fail at link time, even if the host would
 	// never query the declaration. A full decoder rejects the empty value.
-	link := imageLinker{p: newProgram(Code{Symbols: &HostSymbols{}})}
+	link := imageLinker{p: newProgram(Code{Symbols: NewHostSymbols(1, 0)})}
 	img := imageSymbols{Declarations: []imageDecl{{Key: "N", Symbol: Symbol{Kind: token.CONST}}}}
 	// External tests in this binary link the compiler and both libraries.
 	saved := decodeConstant.Swap(nil)

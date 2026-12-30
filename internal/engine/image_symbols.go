@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"go/constant"
 	"go/token"
-	"maps"
 	"reflect"
 	"slices"
 	"sync/atomic"
@@ -62,7 +61,9 @@ func (v *symbolWriter) save() error {
 	if len(s.Externals) != 0 {
 		return fmt.Errorf("ixgo2: cannot persist external symbols")
 	}
-	for _, key := range slices.Sorted(maps.Keys(s.Declarations)) {
+	// Grow preserves nil for empty tables. saveReceiver assigns view IDs in traversal order.
+	v.Declarations = slices.Grow(v.Declarations, len(s.Declarations))
+	for _, key := range hostabi.SortedNames(s.Declarations) {
 		d := imageDecl{Key: key, Symbol: s.Declarations[key]}
 		if value := s.Constants[key]; value != nil {
 			d.Value = bytecode.EncodeConstant(value)
@@ -75,7 +76,8 @@ func (v *symbolWriter) save() error {
 		}
 		v.Declarations = append(v.Declarations, d)
 	}
-	for _, name := range slices.Sorted(maps.Keys(s.Aliases)) {
+	v.Aliases = slices.Grow(v.Aliases, len(s.Aliases))
+	for _, name := range hostabi.SortedNames(s.Aliases) {
 		v.Aliases = append(v.Aliases, [2]string{name, s.Aliases[name]})
 	}
 	return nil
@@ -103,10 +105,6 @@ func (v *imageSymbols) restore(link *imageLinker) error {
 		return err
 	}
 	s := link.p.code.Symbols
-	s.Declarations = map[string]Symbol{}
-	s.Constants = map[string]constant.Value{}
-	s.Aliases = map[string]string{}
-	s.Types = map[string]ReceiverType{}
 	decode := decodeConstant.Load()
 	for _, d := range v.Declarations {
 		if d.Type != nil {

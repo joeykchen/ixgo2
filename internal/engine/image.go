@@ -100,8 +100,9 @@ func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byt
 	if err := img.initFunctions(p); err != nil {
 		return nil, err
 	}
-	if img.Symbols != nil && !img.Symbols.ReflectionOnly {
-		p.code.Symbols = &HostSymbols{Methods: map[*Function]string{}}
+	// Exported types can register methods before declarations are restored.
+	if s := img.Symbols; s != nil && !s.ReflectionOnly {
+		p.code.Symbols = NewHostSymbols(len(s.Declarations), len(s.Aliases))
 	}
 	link := imageLinker{p: p, bindings: bindings, types: make(map[int]*DynamicType)}
 	if err := link.linkExports(img.Exports, opt); err != nil {

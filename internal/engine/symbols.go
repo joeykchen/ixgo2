@@ -22,6 +22,16 @@ type HostSymbols struct {
 	Methods      map[*Function]string
 }
 
+func NewHostSymbols(declarations, aliases int) *HostSymbols {
+	return &HostSymbols{
+		Declarations: make(map[string]Symbol, declarations),
+		Aliases:      make(map[string]string, aliases),
+		Constants:    make(map[string]constant.Value),
+		Types:        make(map[string]ReceiverType),
+		Methods:      make(map[*Function]string),
+	}
+}
+
 type ReceiverType struct {
 	View        Type
 	Direct, Ptr *DynamicType
