@@ -27,8 +27,8 @@ func ExplainEntryPoints(p *engine.Program, entries []string) ([]EntryRetention, 
 
 // Marshal saves every function unless entries select the roots of a closed program.
 func Marshal(p *engine.Program, entries []string) ([]byte, error) {
-	if classes := engine.CodeOf(p).Classes; classes != nil {
-		if err := classes.Validate(); err != nil {
+	if p != nil {
+		if err := engine.CodeOf(p).Classes.Validate(); err != nil {
 			return nil, err
 		}
 	}

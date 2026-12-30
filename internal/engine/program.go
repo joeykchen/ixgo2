@@ -333,6 +333,9 @@ func (p *Program) functionID(name string) (Reg, bool) {
 // HasFunction reports whether name resolves to a function entry.
 // Bind additionally checks that its signature is callable by the host.
 func (p *Program) HasFunction(name string) bool {
+	if p == nil {
+		return false
+	}
 	_, ok := p.functionID(name)
 	return ok
 }

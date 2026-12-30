@@ -8,6 +8,26 @@ import (
 	x "github.com/joeykchen/ixgo2/runtime"
 )
 
+func TestMissingProgram(t *testing.T) {
+	const want = "ixgo2: no compiled program"
+	for _, p := range []*x.Program{nil, {}} {
+		if p.HasFunction("main") {
+			t.Fatal("found main without a compiled program")
+		}
+		if data, err := x.MarshalBytecode(p); data != nil || err == nil || err.Error() != want {
+			t.Errorf("MarshalBytecode(%p) = %v, %v", p, data, err)
+		}
+		if data, err := x.MarshalEntryPoints(p, "main"); data != nil || err == nil || err.Error() != want {
+			t.Errorf("MarshalEntryPoints(%p) = %v, %v", p, data, err)
+		}
+		for _, names := range [][]string{nil, {"main"}} {
+			if tmpl, err := x.NewTemplate(p, names...); tmpl != nil || err == nil || err.Error() != want {
+				t.Errorf("NewTemplate(%p, %v) = %v, %v", p, names, tmpl, err)
+			}
+		}
+	}
+}
+
 func TestProgramImage(t *testing.T) {
 	p := ixgotest.Compile(t, `// This comment is not executable.
  var n=40
