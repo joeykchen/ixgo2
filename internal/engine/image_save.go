@@ -2,8 +2,8 @@ package engine
 
 import (
 	"fmt"
-	"maps"
 	"slices"
+	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 )
@@ -64,9 +64,14 @@ func Snapshot(p *Program) (*snapshot, error) {
 			return nil, err
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(p.code.Globals)) {
-		v := p.code.Globals[name]
-		img.Variables = append(img.Variables, bytecode.Variable[Kind]{Name: name, Index: v.Index, Kind: v.Kind})
+	if n := len(p.code.Globals); n > 0 {
+		img.Variables = make([]bytecode.Variable[Kind], 0, n)
+		for name, v := range p.code.Globals {
+			img.Variables = append(img.Variables, bytecode.Variable[Kind]{Name: name, Index: v.Index, Kind: v.Kind})
+		}
+		slices.SortFunc(img.Variables, func(a, b bytecode.Variable[Kind]) int {
+			return strings.Compare(a.Name, b.Name)
+		})
 	}
 	for _, v := range p.code.Init {
 		img.Init = append(img.Init, v.ID)
