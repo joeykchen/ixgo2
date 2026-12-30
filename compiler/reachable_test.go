@@ -179,6 +179,29 @@ func TestSourceMethodSelection(t *testing.T) {
 	}
 }
 
+func TestSingleMethodSelection(t *testing.T) {
+	p, err := compiler.Compile("main.go", `package main
+	type Base struct{ N int }
+	func (b *Base) Read() int { return b.N }
+	type Row struct{ Base }
+	func (Row) Mark() {}
+	type Hidden struct{ Base; Read func() int }
+	func (Hidden) Mark() {}
+	func read(v any) int {
+		if r, ok := v.(interface{ Read() int }); ok { return r.Read() }
+		return 0
+	}
+	func Run() int {
+		r := Row{Base{42}}
+		if read(r) != 0 || read(&Hidden{}) != 0 { return -1 }
+		return read(&r)
+	}`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkRunAndReload(t, p, 42)
+}
+
 func TestReflectedSourceMethods(t *testing.T) {
 	p, err := compiler.Compile("main.go", `package main
 	import ("example.org/ledger"; "reflect")
