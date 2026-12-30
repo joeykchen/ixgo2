@@ -115,14 +115,6 @@ func FieldByIndex(t Type, path []int) Field {
 	return f
 }
 
-func eachField(t Type, visit func(int, Field) bool) {
-	for i := 0; i < NumField(t); i++ {
-		if !visit(i, FieldAt(t, i)) {
-			return
-		}
-	}
-}
-
 type Access uint8
 
 const (
@@ -158,51 +150,54 @@ func descend(index []int, i int) []int {
 	return append(index[:len(index):len(index)], i)
 }
 
-// lookup stops at the first matching depth. Multiple paths to one type
-// contribute separate matches, even though we only visit it once.
+// lookup returns the first direct match. Promoted fields must be unique
+// at the shallowest matching depth, including paths through the same type.
 func lookup(root Type, name string) (Field, bool) {
 	type path struct {
+		typ       Type
 		count     int
 		index     []int
 		ambiguous bool
 	}
-	seen := map[Type]bool{}
-	level := map[Type]path{root: {count: NumField(root)}}
+	level := []path{{typ: root, count: NumField(root)}}
+	seen := map[Type]int{root: 0}
+	var next []path
 	for len(level) > 0 {
-		next := map[Type]path{}
+		// IDs assigned this round start at base and follow the order of next.
+		base := len(seen)
 		var match Field
-		for typ, p := range level {
-			if seen[typ] {
-				continue
-			}
-			seen[typ] = true
-			ambiguous := false
-			eachField(typ, func(i int, f Field) bool {
+		for _, p := range level {
+			for i := range p.count {
+				f := FieldAt(p.typ, i)
 				if f.Name == name {
 					if p.ambiguous || match.Index != nil {
-						ambiguous = true
-						return false
+						return Field{}, false
 					}
 					f.Index = descend(p.index, i)
-					match = f
-				} else if f.Anonymous {
-					child, count := embeddedStruct(f.View)
-					if count <= 0 || seen[child] {
-						return true
+					if len(p.index) == 0 {
+						return f, true
 					}
-					_, duplicate := next[child]
-					next[child] = path{count, descend(p.index, i), duplicate || p.ambiguous}
+					match = f
+				} else if f.Anonymous && match.Index == nil {
+					child, count := embeddedStruct(f.View)
+					if count <= 0 {
+						continue
+					}
+					if id, ok := seen[child]; ok {
+						if id >= base {
+							next[id-base].ambiguous = true
+						}
+						continue
+					}
+					seen[child] = len(seen)
+					next = append(next, path{child, count, descend(p.index, i), p.ambiguous})
 				}
-				return true
-			})
-			if ambiguous {
-				return Field{}, false
 			}
 		}
 		if match.Index != nil {
 			return match, true
 		}
-		level = next
+		level, next = next, level[:0]
 	}
 	return Field{}, false
 }
@@ -210,18 +205,17 @@ func lookup(root Type, name string) (Field, bool) {
 // VisibleFields follows declaration order. A shallower match displaces a
 // deeper one, and a tie hides both. Only cut cycles on the active path.
 func VisibleFields(root Type) []Field {
-	NumField(root)
 	var out []Field
 	byName := make(map[string]int)
 	active := make(map[Type]bool)
-	var walk func(Type, []int)
-	walk = func(t Type, path []int) {
-		t, n := embeddedStruct(t)
+	var walk func(Type, int, []int)
+	walk = func(t Type, n int, path []int) {
 		if n <= 0 || active[t] {
 			return
 		}
 		active[t] = true
-		eachField(t, func(j int, f Field) bool {
+		for j := range n {
+			f := FieldAt(t, j)
 			f.Index = descend(path, j)
 			keep := true
 			if idx, ok := byName[f.Name]; ok {
@@ -236,12 +230,12 @@ func VisibleFields(root Type) []Field {
 				out = append(out, f)
 			}
 			if f.Anonymous {
-				walk(f.View, f.Index)
+				child, count := embeddedStruct(f.View)
+				walk(child, count, f.Index)
 			}
-			return true
-		})
+		}
 		delete(active, t)
 	}
-	walk(root, nil)
+	walk(root, NumField(root), nil)
 	return slices.DeleteFunc(out, func(f Field) bool { return f.Name == "" })
 }
