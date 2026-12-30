@@ -243,23 +243,29 @@ func TestNumericRecordArrays(t *testing.T) {
 	}
 }
 
+func recordArrayPointer(rows []Slot) *Slot {
+	r := []Slot{{X: rows}}
+	storedArray(rows).ConvertRecords(0, 0, len(rows), true)(r)
+	return r[0].X.(*Slot)
+}
+
 func TestNumericRecordArrayCells(t *testing.T) {
 	word := &storage.Scalar[int]{1}
 	x := Fields{storage.View(word), {I: 3}}
 	y := Fields{{I: 1}, {I: 3}}
 	left := Slot{X: []Slot{{X: x}}}
-	right := storage.View(storage.Records{{X: y}})
+	right := recordArrayPointer([]Slot{{X: y}})
 	fields := []KeyField{{Kind: Integer}, {Kind: Int8Kind}}
 	equal := ArrayOf(Structure, 1).bindEqual(fields)
-	if !equal(&left, &right) {
+	if !equal(&left, right) {
 		t.Fatal("did not read live integer field")
 	}
 	word[0]++
-	if equal(&left, &right) {
+	if equal(&left, right) {
 		t.Fatal("missed cell mutation")
 	}
 	fields[0].Kind = Void
-	if !ArrayOf(Structure, 1).bindEqual(fields)(&left, &right) {
+	if !ArrayOf(Structure, 1).bindEqual(fields)(&left, right) {
 		t.Fatal("compared blank field")
 	}
 }

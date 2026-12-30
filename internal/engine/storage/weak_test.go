@@ -9,8 +9,15 @@ func TestWeakRecordView(t *testing.T) {
 	a := []Slot{{X: Fields{{I: 1}}}, {X: Fields{{I: 2}}}}
 	p := ArrayOf[Slot]().Weaken(a[:1])
 	view := p.Resolve(true).(*Slot)
-	records := view.X.(Records)
-	if len(records) != 1 || cap(records) != 1 || &records[0] != &a[0] {
+	if _, owner := view.X.(ElementOwner); owner || OwnedBacking(view.X) != nil {
+		t.Fatal("restored view owns the borrowed storage")
+	}
+	var dst Slot
+	if n := testing.AllocsPerRun(10, func() { FastElements(&dst, view, true) }); n != 0 {
+		t.Fatal("accessing a record view allocated", n)
+	}
+	records, ok := dst.X.([]Slot)
+	if !ok || len(records) != 1 || cap(records) != 1 || &records[0] != &a[0] {
 		t.Fatal("weak reference changed array extent or identity")
 	}
 	snapshot := Read(*view)

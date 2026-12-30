@@ -17,8 +17,8 @@ type ArrayView interface {
 	Elements() any
 }
 
-// ArrayLayout binds typed slice operations once per VM sequence. All
-// views share one concrete type so a player needs only one method set.
+// ArrayLayout binds typed slice operations once per VM sequence.
+// Ordinary element types share a single view and method set.
 type ArrayLayout struct {
 	convert func(any, int, bool) any // n < 0 copies the whole backing slice
 	store   func(any, any)
@@ -94,15 +94,22 @@ func (a array) StoreSlot(x Slot) { a.layout.store(a.data, x.X) }
 func (a array) Address() any { return a.layout.address(a.data, -1) }
 
 func (l *ArrayLayout) view(data any) *Slot {
-	if records, ok := data.([]Slot); ok {
-		return NewView(Records(records))
+	if _, ok := data.([]Slot); ok {
+		return newArrayCell(recordView{data})
 	}
-	// Keep the addressable register and its immutable view together.
+	return newArrayCell(array{data, l})
+}
+
+// Allocate the addressable register and its immutable view together.
+func newArrayCell[T any, P interface {
+	*T
+	ArrayView
+}](view T) *Slot {
 	p := &struct {
 		cell Slot
-		view array
-	}{view: array{data, l}}
-	p.cell = View(&p.view)
+		view T
+	}{view: view}
+	p.cell = View(P(&p.view))
 	return &p.cell
 }
 
@@ -130,7 +137,7 @@ func OwnedBacking(x any) any {
 			return a.data
 		}
 	case ownedRecords:
-		if len(a.Records) != 0 {
+		if len(a.slots()) != 0 {
 			return a.data
 		}
 	}
@@ -174,28 +181,21 @@ func checkArrayLength(length, n int) {
 	}
 }
 
-type Records []Slot
+// Keep the boxed []Slot so indexing never boxes the slice again.
+type recordView struct{ data any }
 
-func (a Records) Elements() any { return []Slot(a) }
+func (a recordView) slots() []Slot    { return a.data.([]Slot) }
+func (a recordView) Elements() any    { return a.data }
+func (a recordView) Address() any     { return (*[0]Slot)(a.slots()) }
+func (a recordView) LoadSlot() Slot   { return Slot{X: Snapshot(a.slots())} }
+func (a recordView) StoreSlot(x Slot) { Assign(a.slots(), x.X.([]Slot)) }
 
-func (a Records) Address() any { return (*[0]Slot)(a) }
-
-func (a Records) LoadSlot() Slot { return Slot{X: Snapshot(a)} }
-
-func (a Records) StoreSlot(x Slot) { Assign(a, x.X.([]Slot)) }
-
-// Keep one boxed slice header for repeated accesses to owned records.
-type ownedRecords struct {
-	Records
-	data any
-}
-
-func (a ownedRecords) Elements() any { return a.data }
+// Only a detached snapshot owns its backing storage.
+type ownedRecords struct{ recordView }
 
 func BorrowRecords(dst *Slot) any {
-	a := Snapshot(dst.X.([]Slot))
-	v := ownedRecords{a, a}
-	*dst = View(v)
+	v := recordView{Snapshot(dst.X.([]Slot))}
+	*dst = View(ownedRecords{v})
 	return v.data
 }
 
