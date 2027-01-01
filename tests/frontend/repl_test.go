@@ -128,7 +128,11 @@ func TestEvalSavedBindings(t *testing.T) {
 
 func TestEvalNewInstance(t *testing.T) {
 	count := 0
-	r := compiler.NewRepl(x.Bindings{"seed": func() int { count++; return 10 }, "demo/number": x.SourcePackage{"number.go": "package number;var V=3;func init(){V++}"}})
+	bindings := x.Bindings{
+		"seed":        func() int { count++; return 10 },
+		"demo/number": x.SourcePackage{"number.go": "package number;var V=3;func init(){V++}"},
+	}
+	r := compiler.NewRepl(bindings)
 	for _, src := range []string{
 		"n:=seed()", "func init(){n++}", "n+=5", "type Cell struct{N int}", "var c Cell", "var a [1]int",
 		"a[0]=n", "c.N=7", `import "demo/number"`, "number.V++",
@@ -142,14 +146,12 @@ func TestEvalNewInstance(t *testing.T) {
 	if n := sum(r.Instance()); n != 65 || count != 1 {
 		t.Fatal(n, count)
 	}
-	i, e := r.Program().New()
-	if e != nil {
-		t.Fatal(e)
-	}
 	// A new instance runs just declarations, including package variable
 	// initializers before init(), without replaying REPL statements.
-	if n := sum(i); n != 29 || count != 2 {
-		t.Fatal(n, count)
+	for j, p := range []*x.Program{r.Program(), ixgotest.Rebind(t, r.Program(), bindings)} {
+		if n := sum(ixgotest.New(t, p)); n != 29 || count != j+2 {
+			t.Fatal(n, count)
+		}
 	}
 	if n := sum(r.Instance()); n != 65 {
 		t.Fatal(n)

@@ -389,7 +389,8 @@ func (c *compiler) declare(file *ast.File, decls []*ast.FuncDecl, bindings unitB
 				continue
 			}
 			if obj.Name() == "init" {
-				p.Init = append(p.Init, engine.Initializer{ID: id, Prior: c.step.priorInit(obj.Pkg(), d.Pos())})
+				p.Funcs[id].PriorInit = c.step.priorInit(obj.Pkg(), d.Pos())
+				p.Init = append(p.Init, id)
 			} else if obj.Pkg().Path() == scriptPath {
 				p.Names[obj.Name()] = id
 			}
@@ -461,7 +462,8 @@ func (c *compiler) compileGlobals(pkg *types.Package, start int) {
 			}
 		}
 		id := c.addFunction("<globals>", pos)
-		c.p.Init = slices.Insert(c.p.Init, start, engine.Initializer{ID: id, Prior: prior})
+		c.p.Funcs[id].PriorInit = prior
+		c.p.Init = slices.Insert(c.p.Init, start, id)
 		c.emitGlobals(id, order[:n])
 		order = order[n:]
 	}

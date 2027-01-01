@@ -30,13 +30,6 @@ type EmbeddedFile struct {
 	Tree   *storage.EmbeddedFS
 }
 
-// Every program retains all package initializers for New. A live REPL
-// skips just the groups it already executed in an earlier input.
-type Initializer struct {
-	ID    Reg
-	Prior bool
-}
-
 // Program holds reusable bytecode and host bindings.
 type Program struct {
 	code       Code
@@ -61,7 +54,7 @@ type Code struct {
 	Globals     map[string]Variable
 	Funcs       []*Function
 	Names       map[string]Reg
-	Init        []Initializer
+	Init        []Reg // All package initializers in execution order.
 	Aggregates  []globalTemplate
 	Embedded    []EmbeddedFile
 	CallbackIDs map[string]int
@@ -309,11 +302,12 @@ func (i *Instance) initialize(incremental bool, mode exitMode) error {
 		defer func() { p.args, p.env = nil, nil }()
 	}
 	p := i.program
-	for _, init := range p.code.Init {
-		if incremental && init.Prior {
+	for _, id := range p.code.Init {
+		entry := p.code.Funcs[id]
+		if incremental && entry.PriorInit {
 			continue
 		}
-		fn := NewFunc(i, p.code.Funcs[init.ID])
+		fn := NewFunc(i, entry)
 		fn.Budget = budget
 		if _, err := fn.callOnce(mode); err != nil {
 			return fmt.Errorf("initialization: %w", err)

@@ -184,8 +184,8 @@ func (img *ProgramImage) initProgram(fs *token.FileSet, header [bytecode.HeaderS
 		if int(id) >= len(p.code.Funcs) || len(img.Functions[id].Params) != 0 {
 			return nil, fmt.Errorf("ixgo2: invalid initializer")
 		}
-		p.code.Init = append(p.code.Init, Initializer{ID: id})
 	}
+	p.code.Init = img.Init
 	return p, nil
 }
 

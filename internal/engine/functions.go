@@ -53,6 +53,7 @@ type Function struct {
 	Name           string
 	ID             Reg
 	nativeCallback bool // Private wrappers have no script function identity.
+	PriorInit      bool // Already run in the live REPL. Fresh instances run it again.
 	FunctionCode
 	FunctionDebug
 	ExecutionPlan
