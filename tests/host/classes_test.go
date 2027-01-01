@@ -194,8 +194,8 @@ type Doc struct{ Root; Rows []*Row }
 type Root struct{}
 func (*Root) XgoAttach(any){}
 func (*Doc) MainEntry(){}
-type Base struct{}
-func (*Base) XgoAttach(any, bool){}
+type Base struct{ raw any }
+func (b *Base) XgoAttach(raw any, cloned bool){ b.raw=raw }
 type Handle struct {
     calls int
     pad [0]byte
@@ -235,7 +235,8 @@ func Build() {
     row.data.data[0]=30
 }
 func Check() bool {
-    for _, r:=range doc.Rows {
+    for j, r:=range doc.Rows {
+        if r.raw!=j {return false}
         if r.serial!=11 || r.blank.calls!=0 || r.missing.slots[0]!=nil {return false}
         if r.ids.calls!=2 || r.pairs.calls!=2 || r.empty.calls!=2 || r.data.calls!=2 {return false}
         if *r.used.slots[0]!=7 || r.data.data[0]!=0 {return false}
@@ -255,11 +256,15 @@ func Check() bool {
 	}
 	plan := &x.ClassPlan{Root: x.Class{Name: "Doc", Base: "Root"}, Works: []x.Class{row}, Groups: []x.ClassGroup{{Field: "Rows", Class: "Row"}}}
 	var publish func(int, func(int) any)
+	at := func(j int) any { return j }
 	model := x.ClassModel{
 		New:      func(...string) any { return 1 },
 		Lookup:   func(any, string) any { return 2 },
 		Register: func(any, x.ClassInstance) {},
-		Group:    func(_ any, _, _ string, send func(int, func(int) any)) { publish = send },
+		Group: func(_ any, _, _ string, send func(int, func(int) any)) {
+			publish = send
+			publish(2, at) // Run copy and attach hooks while Mount is active.
+		},
 	}
 	bindings := x.Bindings{"mount": x.BindClasses(model)}
 	p, err := (compiler.Options{Classes: plan}).CompileFiles(map[string]string{"class.go": source}, bindings)
@@ -277,10 +282,12 @@ func Check() bool {
 	for _, prog := range []*x.Program{p, q, ixgotest.Rebind(t, q, bindings)} {
 		i := ixgotest.New(t, prog)
 		ixgotest.Invoke(t, i, "Build")
-		for range 2 {
-			publish(2, func(j int) any { return j })
+		for j := range 3 {
+			if j != 0 {
+				publish(2, at)
+			}
 			if !ixgotest.Invoke(t, i, "Check").Bool() {
-				t.Fatal("wrong group copy count or shared backing storage")
+				t.Fatal("wrong group attachment, copy count or backing storage")
 			}
 		}
 	}

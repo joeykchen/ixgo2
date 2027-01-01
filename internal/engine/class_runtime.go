@@ -152,15 +152,15 @@ func (r ClassRuntime) Mount(m host.ClassModel, rootValue any, workValues []any) 
 		works[j] = i.classReceiver(&plan.Works[j], value)
 	}
 	native := m.New(names...)
-	register := classRegistrar(m.Register)
-	register.attach(&layouts[0], root, native, false)
+	caller := classCaller{register: m.Register}
+	caller.attach(&layouts[0], root, native, false)
 	for _, g := range plan.Groups {
 		class := &layouts[g.Work+1]
-		m.Group(native, g.Field, class.Name, register.publisher(root, g.Index, works[g.Work], class))
+		m.Group(native, g.Field, class.Name, caller.publisher(root, g.Index, works[g.Work], class))
 	}
 	for j, work := range works {
 		class := &layouts[j+1]
-		register.attach(class, work, m.Lookup(native, class.Name), false)
+		caller.attach(class, work, m.Lookup(native, class.Name), false)
 	}
 }
 
@@ -176,14 +176,20 @@ func BindClasses(m host.ClassModel) HostSpec {
 	}
 }
 
-// Descendants only retain the attachment operation, independently
-// of the factory, prototype lookup and group registry.
-type classRegistrar func(any, host.ClassInstance)
+// A classCaller is local to one mount, group publication, fork or run.
+// Only active host callbacks need stable slots while the host is parked.
+// A direct call copies its arguments on entry.
+type classCaller struct {
+	register func(any, host.ClassInstance)
+	slots    []Slot
+}
 
 // Snapshot before attachment or Main so new groups keep the original owner
 // link without inheriting changes made later to the live prototype.
-func (register classRegistrar) publisher(root *scriptBox, index int, work *scriptBox, class *classLayout) func(int, func(int) any) {
-	template := work.copyClass(class, false)
+func (c *classCaller) publisher(root *scriptBox, index int, work *scriptBox, class *classLayout) func(int, func(int) any) {
+	template := c.copyClass(work, class, false)
+	// Keep only the registration hook, never the mount or its slots.
+	register := c.register
 	return func(n int, at func(int) any) {
 		if root.owner.stoppingHost() {
 			return
@@ -192,9 +198,10 @@ func (register classRegistrar) publisher(root *scriptBox, index int, work *scrip
 			panic("ixgo2: invalid class group")
 		}
 		items := make([]Slot, n)
+		caller := classCaller{register: register}
 		for k := range items {
-			item := template.copyClass(class, false)
-			register.attach(class, item, at(k), false)
+			item := caller.copyClass(template, class, false)
+			caller.attach(class, item, at(k), false)
 			items[k] = item.value
 		}
 		storage.Store(&root.classFields()[index], Slot{X: items})
@@ -222,12 +229,12 @@ func (b *scriptBox) classFields() Fields {
 // yet have backing storage (an address method can allocate it on attach).
 // Detach references both on capture and on each publication. A fork always
 // runs the copy hooks of its already attached parent.
-func (b *scriptBox) copyClass(class *classLayout, fork bool) *scriptBox {
+func (c *classCaller) copyClass(b *scriptBox, class *classLayout, fork bool) *scriptBox {
 	fields := b.classFields().Clone()
 	next := &scriptBox{owner: b.owner, typ: b.typ, value: Slot{X: &Slot{X: fields}}}
 	for _, field := range class.copies {
 		if fork || initializedClassField(fields[field.Index], field.zero) {
-			next.classCall(field.Copy, fieldAddress(next.value, field.Index))
+			c.call(next, field.Copy, fieldAddress(next.value, field.Index))
 		}
 	}
 	return next
@@ -272,11 +279,15 @@ func initializedFields(fields, zero Fields) bool {
 	return false
 }
 
-func (b *scriptBox) classCall(id int, args ...Slot) Value {
+func (c *classCaller) call(b *scriptBox, id int, args ...Slot) Value {
 	// ValidateClasses guarantees that lifecycle methods have no captures.
 	fn := b.owner.program.code.Funcs[id-1]
 	if s := b.owner.hostSession; s != nil && s.phase == callbackActive {
-		out := s.request(callbackRequest{fn: fn}, args)
+		if len(c.slots) < len(args) {
+			c.slots = make([]Slot, len(args))
+		}
+		copy(c.slots, args)
+		out := s.request(callbackRequest{fn: fn}, c.slots[:len(args)])
 		if len(out) == 0 {
 			return Value{}
 		}
@@ -286,33 +297,34 @@ func (b *scriptBox) classCall(id int, args ...Slot) Value {
 }
 
 type classInstance struct {
-	register classRegistrar
+	register func(any, host.ClassInstance)
 	layout   *classLayout
 	box      *scriptBox
 	fields   []any
 }
 
-func (register classRegistrar) attach(class *classLayout, b *scriptBox, native any, cloned bool) {
+func (c *classCaller) attach(class *classLayout, b *scriptBox, native any, cloned bool) {
 	base := fieldAddress(b.value, class.BaseIndex)
 	if class.CanClone {
-		b.classCall(class.Attach, base, Slot{X: native}, vm.Boolean(cloned))
+		c.call(b, class.Attach, base, Slot{X: native}, vm.Boolean(cloned))
 	} else {
-		b.classCall(class.Attach, base, Slot{X: native})
+		c.call(b, class.Attach, base, Slot{X: native})
 	}
 	// Address methods can install observers. Run each exactly once, before
 	// exposing the instance to native code, even for fields never looked up.
-	o := &classInstance{register: register, layout: class, box: b, fields: make([]any, len(class.live))}
+	o := &classInstance{register: c.register, layout: class, box: b, fields: make([]any, len(class.live))}
 	for j, field := range class.live {
-		o.fields[j] = b.classPointer(field)
+		o.fields[j] = c.fieldPointer(b, field)
 	}
-	register(native, o)
+	c.register(native, o)
 }
 
 func (o *classInstance) ScriptObject() any { return o.box }
 
 func (o *classInstance) Run() {
 	if entry := o.layout.Entry; entry != 0 && !o.box.owner.stoppingHost() {
-		o.box.classCall(entry, o.box.value)
+		var caller classCaller
+		caller.call(o.box, entry, o.box.value)
 	}
 }
 
@@ -320,8 +332,9 @@ func (o *classInstance) Fork(child any) bool {
 	if !o.layout.CanClone || o.box.owner.stoppingHost() {
 		return false
 	}
-	next := o.box.copyClass(o.layout, true)
-	o.register.attach(o.layout, next, child, true)
+	caller := classCaller{register: o.register}
+	next := caller.copyClass(o.box, o.layout, true)
+	caller.attach(o.layout, next, child, true)
 	return true
 }
 
@@ -340,9 +353,9 @@ func (o *classInstance) FieldPtr(name string) any {
 	return nil
 }
 
-func (b *scriptBox) classPointer(field *bytecode.ClassField) any {
+func (c *classCaller) fieldPointer(b *scriptBox, field *bytecode.ClassField) any {
 	if field.Address != 0 {
-		v := b.classCall(field.Address, fieldAddress(b.value, field.Index))
+		v := c.call(b, field.Address, fieldAddress(b.value, field.Index))
 		return host.FieldPointer(v.plainSlot().X)
 	}
 	cell := &b.classFields()[field.Index]
