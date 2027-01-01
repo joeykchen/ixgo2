@@ -1,6 +1,7 @@
 package xgo_test
 
 import (
+	"cmp"
 	"go/ast"
 	"maps"
 	"reflect"
@@ -286,13 +287,14 @@ func TestClassFields(t *testing.T) {
 		"buffer.xgo": []byte(`package main
 			type Unit int
 			type Private int32
-			type Buffer struct{ p *int }
+			type cell struct{ p *int }
+			type Buffer struct{ cell }
 			type Alias = Buffer
 			func (b *Buffer) Ptr() any {
 				if b.p==nil { b.p=new(int) }
 				return share(b.p)
 			}
-			func (b *Buffer) Detach() { v:=*b.p; b.p=&v }
+			func (b *cell) Detach() { v:=*b.p; b.p=&v }
 		`),
 	})
 	if err != nil {
@@ -402,11 +404,16 @@ func TestCompileProjectErrors(t *testing.T) {
 
 func TestClassFieldOptions(t *testing.T) {
 	h, _ := vmWorkflow(t, ixgo2.ClassModel{}, true)
-	files := map[string][]byte{"main.flow": []byte("var total int\ntotal++"), "Double.job": []byte("var b Buffer\ntotal++"), "buffer.xgo": []byte("type Buffer struct{}")}
-	for _, rule := range []xgo.ClassField{{Pointer: "MissingAddress"}, {Clone: "MissingCopy"}} {
+	files := map[string][]byte{
+		"main.flow":  []byte("var total int\ntotal++"),
+		"Double.job": []byte("var b Buffer\ntotal++"),
+		"buffer.xgo": []byte("type Buffer struct{ Address func() any }"),
+	}
+	for _, rule := range []xgo.ClassField{{Pointer: "MissingAddress"}, {Clone: "MissingCopy"}, {Pointer: "Address"}} {
 		life := xgo.ClassLifecycle{Factory: "Build", CloneFlag: "Restored", Fields: &xgo.ClassFields{Named: map[string]xgo.ClassField{"main.Buffer": rule}}}
-		if _, _, err := h.WithLifecycle(life).CompileProject(files); err == nil || !strings.Contains(err.Error(), "Missing") {
-			t.Fatalf("expected missing class method for %+v, got %v", rule, err)
+		want := "missing class method (*script.Buffer)." + cmp.Or(rule.Pointer, rule.Clone)
+		if _, _, err := h.WithLifecycle(life).CompileProject(files); err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Fatalf("expected %q, got %v", want, err)
 		}
 	}
 }

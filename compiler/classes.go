@@ -37,7 +37,8 @@ func (c *compiler) linkClasses(pkg *types.Package, plan *bytecode.ClassPlan) err
 		if !ok {
 			return fmt.Errorf("ixgo2: class %s is not a struct", class.Name)
 		}
-		class.TypeID = c.typeID(types.NewPointer(typ))
+		recv := types.NewPointer(typ)
+		class.TypeID = c.typeID(recv)
 		class.Width = record.NumFields()
 		field := func(key string) (int, types.Type) {
 			for j := range record.NumFields() {
@@ -50,9 +51,9 @@ func (c *compiler) linkClasses(pkg *types.Package, plan *bytecode.ClassPlan) err
 		}
 		idx, base := field(class.Base)
 		class.BaseIndex = idx
-		class.Attach = c.classMethod(base, "XgoAttach")
+		class.Attach = c.classMethod(types.NewPointer(base), "XgoAttach")
 		if class == &plan.Root {
-			class.Entry = c.classMethod(typ, "MainEntry")
+			class.Entry = c.classMethod(recv, "MainEntry")
 			for j := range plan.Groups {
 				g := &plan.Groups[j]
 				slot, t := field(g.Field)
@@ -63,21 +64,24 @@ func (c *compiler) linkClasses(pkg *types.Package, plan *bytecode.ClassPlan) err
 				g.Index, g.Work = slot, grouped[g.Class]
 			}
 		} else if !class.MethodOnly {
-			class.Entry = c.classMethod(typ, "Main")
+			class.Entry = c.classMethod(recv, "Main")
 		}
 		for j := range class.Fields {
 			f := &class.Fields[j]
 			index, t := field(f.Name)
 			f.Index = index
-			if f.Pointer != "" {
-				f.Address = c.classMethod(t, f.Pointer)
-			} else if f.Clone == "" {
+			if f.Pointer == "" && f.Clone == "" {
 				if scalar := types.Universe.Lookup(f.Type); scalar == nil || !types.Identical(t.Underlying(), scalar.Type().Underlying()) {
 					return fmt.Errorf("ixgo2: invalid scalar field %s.%s", class.Name, f.Name)
 				}
+				continue
+			}
+			ptr := types.NewPointer(t)
+			if f.Pointer != "" {
+				f.Address = c.classMethod(ptr, f.Pointer)
 			}
 			if f.Clone != "" {
-				f.Copy = c.classMethod(t, f.Clone)
+				f.Copy = c.classMethod(ptr, f.Clone)
 				if _, ok := grouped[class.Name]; ok {
 					c.p.AddGroupZero(f.Copy, c.recordShape(record, name.Pos()).Zero[index])
 				}
@@ -87,18 +91,10 @@ func (c *compiler) linkClasses(pkg *types.Package, plan *bytecode.ClassPlan) err
 	return plan.Validate()
 }
 
-func (c *compiler) classMethod(typ types.Type, name string) int {
-	ptr := types.NewPointer(typ)
-	obj, _, _ := types.LookupFieldOrMethod(ptr, false, nil, name)
-	if fn, ok := obj.(*types.Func); ok && types.Identical(ptr, fn.Signature().Recv().Type()) {
-		if id, ok := c.scriptFunction(fn); ok {
-			return int(id) + 1
-		}
+func (c *compiler) classMethod(recv *types.Pointer, name string) int {
+	sel, ok := types.LookupSelection(recv, false, nil, name)
+	if !ok || sel.Kind() != types.MethodVal {
+		c.fail(0, "missing class method (%s).%s", recv, name)
 	}
-	set := types.NewMethodSet(ptr)
-	sel := set.Lookup(nil, name)
-	if sel == nil {
-		c.fail(0, "missing class method (*%s).%s", typ, name)
-	}
-	return int(c.methodTarget(sel, sel.Obj().(*types.Func), nil)) + 1
+	return int(c.methodTarget(&sel, sel.Obj().(*types.Func), nil)) + 1
 }
