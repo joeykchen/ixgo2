@@ -22,6 +22,7 @@ func TestRecords(t *testing.T) {
 		{"globals", `type C struct{x int};var a C;func(c *C) Inc(){c.x++};func(c C) Bump()C{c.Inc();return c};func f(n int)int{a.Inc();b:=a.Bump(); b.x+=n;return a.x*10+b.x}`, 17},
 		{"swap", `type C struct{x int};func f(n int)int{a,b:=C{n},C{x:2};a,b=b,a;a.x,b.x=b.x,a.x;return a.x*10+b.x}`, 52},
 		{"literal", `type V struct {a string; b float64; flags []int};func f(n int)int{v:=V{b:1.5,a:"x",flags:[]int{1}};w:=v; w.flags[0]++; w.b*=2;return int(w.b)+v.flags[0]+len(v.a)}`, 6},
+		{"keyed", `type R[T any] struct{X int; _ int; V T};func f(n int)int{next:=func()int{n++;return n};r:=R[any]{V:next(),X:next()};return 10*r.X+r.V.(int)}`, 76},
 		{"receiverCopy", `type C struct{x int};func(c C)Add(n int)int{c.x+=n;return c.x};func f(n int)int{a:=C{2};return a.Add(n)+a.x}`, 9},
 		{"recursive", `type C struct{x int};func(c *C) Inc(n int){if n>0{c.Inc(n-1);c.x++}};func f(n int)int{var a C;a.Inc(n);return a.x}`, 5},
 	} {

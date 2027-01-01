@@ -681,13 +681,24 @@ func (b *emitter) recordLiteral(t *ast.CompositeLit, typ types.Type) engine.Reg 
 	for i, item := range t.Elts {
 		owner, container := d, typ
 		if kv, ok := item.(*ast.KeyValueExpr); ok {
-			field := b.info.ObjectOf(kv.Key.(*ast.Ident))
-			_, path, _ := types.LookupFieldOrMethod(st, false, field.Pkg(), field.Name())
-			if len(path) == 0 {
-				b.fail(item.Pos(), "unknown field")
+			field := b.info.ObjectOf(kv.Key.(*ast.Ident)).(*types.Var)
+			// Try declaration order first. Promoted keys can outnumber direct fields.
+			n := st.NumFields()
+			if i >= n || st.Field(i) != field {
+				i = 0
+				for i < n && st.Field(i) != field {
+					i++
+				}
 			}
-			owner, container = b.selectionOwner(kv.Pos(), root, path, false)
-			i, item = path[len(path)-1], kv.Value
+			if i == n {
+				_, path, _ := types.LookupFieldOrMethod(st, false, field.Pkg(), field.Name())
+				if len(path) == 0 {
+					b.fail(item.Pos(), "unknown field")
+				}
+				owner, container = b.selectionOwner(kv.Pos(), root, path, false)
+				i = path[len(path)-1]
+			}
+			item = kv.Value
 		}
 		value := b.expr(item)
 		field := container.Underlying().(*types.Struct).Field(i)
