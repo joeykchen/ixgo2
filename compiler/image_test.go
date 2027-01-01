@@ -531,7 +531,8 @@ func TestDebugIdentityAfterPruning(t *testing.T) {
 func add(x byte) (n rune) { return rune(x)+1 }
 func other(unreachable string) string { return unreachable }
 func Unused() string { return other("unused") }
-func Run() int { return int(add(1))+int(add(2)) }`
+func pair[T any](_ T) int { f := add; return int(f(1)) + int(f(2)) }
+func Run() int { return int(add(1)) + int(add(2)) + pair(0) + pair("") }`
 	var want []byte
 	for _, p := range programVariants(t, src) {
 		data, err := runtime.MarshalEntryPoints(p, "Run")
@@ -551,8 +552,12 @@ func Run() int { return int(add(1))+int(add(2)) }`
 			t.Fatal(err)
 		}
 		var calls []*types.Func
+		var locals []types.Object
 		i.SetDebug(func(d runtime.DebugInfo) {
-			if d.Name() == "add" {
+			switch d.Name() {
+			case "f":
+				locals = append(locals, Object(&d))
+			case "add":
 				fn, ok := AsFunc(&d)
 				if !ok {
 					t.Fatalf("missing declaration at %v", d.Position)
@@ -560,11 +565,16 @@ func Run() int { return int(add(1))+int(add(2)) }`
 				calls = append(calls, fn)
 			}
 		})
-		if v, err := run.Call(); err != nil || v.Int() != 5 {
+		if v, err := run.Call(); err != nil || v.Int() != 15 {
 			t.Fatal(v, err)
 		}
 		if len(calls) != 2 || calls[0] != calls[1] || calls[0].Type().String() != "func(x byte) (n rune)" {
 			t.Fatalf("declarations: %v", calls)
+		}
+		// Both instantiations declare f at the same position with the same Go signature.
+		if len(locals) != 4 || locals[0] == nil || locals[2] == nil ||
+			locals[0] != locals[1] || locals[2] != locals[3] || locals[0] == locals[2] {
+			t.Fatalf("function variable declarations %v", locals)
 		}
 	}
 }

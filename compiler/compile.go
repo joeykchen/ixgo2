@@ -12,6 +12,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/gofront"
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
@@ -62,7 +63,7 @@ type compilation struct {
 	hostabi.BindingTypes
 	bindingCache  map[*types.TypeName]*engine.NativeBinding
 	inputs        dynamicInputs
-	debugSymbols  map[types.Object]engine.DebugRef
+	debugSigs     map[types.Object]*bytecode.DebugSignature
 	linkFuncs     map[string]*linkFunc
 	memoize       bool
 	handleMethods map[*types.Func]nativeTarget
