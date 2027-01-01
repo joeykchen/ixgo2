@@ -72,7 +72,7 @@ func (b *compilation) parseGoFiles(name string, files map[string][]byte, graph *
 			continue
 		}
 		if name == "" {
-			ok, err := b.lookup.matches(b.context, file, data)
+			ok, err := b.lookup.matches(&b.context, file, data)
 			if err != nil {
 				return nil, nil, err
 			}

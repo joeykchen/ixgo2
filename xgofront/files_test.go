@@ -101,13 +101,13 @@ func TestSourceMatcher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"readme.txt", ".hidden.task", "other_test.task", "sub/more.task", "art.png"} {
+	for _, name := range []string{"readme.txt", ".hidden.task", "other_test.task", "Job_contest.gox", "sub/more.task", "art.png"} {
 		files[name] = []byte("ignored")
 	}
 	if !match(files) {
 		t.Fatal("non-source edits invalidated package")
 	}
-	for _, name := range []string{"more.xgo", "more.gop", "more.gox", "More.task"} {
+	for _, name := range []string{"more.xgo", "more.gop", "more.gox", "Job_test_flow.gox", "More.task"} {
 		files[name] = nil
 		if match(files) {
 			t.Errorf("missed added %s", name)
