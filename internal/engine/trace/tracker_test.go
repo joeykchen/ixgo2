@@ -53,6 +53,11 @@ func TestRestoreAcrossFilteredFrames(t *testing.T) {
 		events[2].Position != last || !events[3].Clear {
 		t.Fatalf("unexpected positions after resume: %v", events)
 	}
+	events[1].Stack[0] = token.Position{}
+	if !slices.Equal(events[0].Stack, []token.Position{first}) ||
+		!slices.Equal(events[2].Stack, []token.Position{last}) || events[3].Stack != nil {
+		t.Fatalf("unexpected stack snapshots: %v", events)
+	}
 }
 
 func TestClearDuringReentry(t *testing.T) {

@@ -191,9 +191,10 @@ func (s *Activity) send() {
 		}
 		if !e.Position.IsValid() {
 			e.Position = frames[len(frames)-1].position
-		}
-		if !s.tracker.options.TrackStack {
-			break
+			if !s.tracker.options.TrackStack {
+				break
+			}
+			e.Stack = make([]token.Position, 0, len(frames))
 		}
 		for j := len(frames) - 1; j >= 0; j-- {
 			e.Stack = append(e.Stack, frames[j].position)
