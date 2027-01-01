@@ -80,41 +80,53 @@ func (b *emitter) recordDebug(obj types.Object, r engine.DebugRef) {
 	if len(refs) > 0 && refs[len(refs)-1].PC == r.PC {
 		return
 	}
-	if b.debugSymbols == nil {
-		b.debugSymbols = make(map[types.Object]engine.DebugRef)
-	}
-	ref, found := b.debugSymbols[obj]
-	if !found {
-		ref = debugObject(obj)
-		if ref.Name != "" {
-			ref.Kind = b.kind(obj.Type(), r.Pos)
-		}
-		b.debugSymbols[obj] = ref
-	}
-	if ref.Name == "" || r.Address && ref.Kind == engine.Callable {
+	var typ types.Type
+	switch o := obj.(type) {
+	case *types.Var:
+		r.Name, r.Decl, typ = o.Name(), o.Pos(), o.Type()
+	case *types.Func:
+		r.Name, r.Decl, typ = o.Name(), o.Pos(), o.Type()
+		r.Function = true
+	default:
 		return
 	}
-	ref.PC, ref.Pos, ref.Src = r.PC, r.Pos, r.Src
-	ref.Address, ref.After = r.Address, r.After
-	b.f.Refs = append(refs, ref)
-}
-
-// Project declarations to data. No checker scopes survive publication.
-func debugObject(obj types.Object) engine.DebugRef {
-	r := engine.DebugRef{Name: obj.Name(), Decl: obj.Pos()}
-	_, r.Function = obj.(*types.Func)
-	if t, ok := types.Unalias(obj.Type()).(*types.Signature); ok {
-		if t.Recv() != nil || t.Variadic() || t.Params().Len()+t.Results().Len() > bytecode.MaxDebugParams {
-			return engine.DebugRef{}
+	if r.Name == "" {
+		return
+	}
+	if t, ok := types.Unalias(typ).(*types.Signature); ok {
+		if r.Address {
+			return
 		}
-		r.Signature = &bytecode.DebugSignature{Params: debugFields(t.Params()), Results: debugFields(t.Results())}
+
+		// Each declaration has its own signature, even when the Go type is shared.
+		// A cached nil remembers a failed field check.
+		if r.Signature, ok = b.debugSigs[obj]; !ok {
+			if t.Recv() != nil || t.Variadic() || t.Params().Len()+t.Results().Len() > bytecode.MaxDebugParams {
+				return
+			}
+			r.Signature = &bytecode.DebugSignature{
+				Params: debugFields(t.Params()), Results: debugFields(t.Results()),
+			}
+			if !r.ValidType() {
+				r.Signature = nil
+			}
+			if b.debugSigs == nil {
+				b.debugSigs = make(map[types.Object]*bytecode.DebugSignature)
+			}
+			b.debugSigs[obj] = r.Signature
+		}
+		if r.Signature == nil {
+			return
+		}
+		r.Kind = engine.Callable
 	} else {
-		r.Basic = debugBasic(obj.Type())
+		r.Basic = debugBasic(typ)
+		if !r.ValidType() {
+			return
+		}
+		r.Kind = b.kind(typ, r.Pos)
 	}
-	if !r.ValidType() {
-		return engine.DebugRef{}
-	}
-	return r
+	b.f.Refs = append(refs, r)
 }
 
 func debugBasic(typ types.Type) uint8 {
