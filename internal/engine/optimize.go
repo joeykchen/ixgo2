@@ -452,16 +452,8 @@ func (fn *Function) planReusable(reuse *plan.ReuseAnalysis) {
 	fn.protectFixedSlots(&frame.Fixed)
 	fn.resetRegs, fn.Reusable = reuse.Analyze(frame, fn.Code,
 		func(in Instruction) (vm.Writes, bool, bool) {
-			w, ok := fn.registerEffects(in, func(Reg) {})
+			w, ok := fn.registerEffects(in, reuse.Read)
 			return w, noFallthrough(in.Op), ok
-		},
-		func(in Instruction, assigned vm.RegisterSet) (missing vm.RegisterSet) {
-			fn.registerEffects(in, func(src Reg) {
-				if !assigned.Has(src) {
-					missing.Add(src)
-				}
-			})
-			return
 		})
 }
 

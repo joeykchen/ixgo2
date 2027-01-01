@@ -92,62 +92,9 @@ func JumpTargets(code []Instruction) []bool {
 	return targets
 }
 
-// AssignmentStep describes a contiguous write and its successors.
-// A negative Target means no branch. Stop suppresses fallthrough.
-type AssignmentStep struct {
-	In            RegisterSet
-	Target        int
-	Dst, Width    uint16
-	Stop, Reached bool
-}
-
-// AnalyzeAssignments records which registers are initialized at each reachable
-// instruction. Joins keep only writes common to every incoming path.
-func AnalyzeAssignments(steps []AssignmentStep, initial RegisterSet) {
-	if len(steps) == 0 {
-		return
-	}
-	steps[0].In, steps[0].Reached = initial, true
-	for changed := true; changed; {
-		changed = false
-		for pc := range steps {
-			s := &steps[pc]
-			if !s.Reached {
-				continue
-			}
-			out := s.In
-			for j := range s.Width {
-				out.Add(s.Dst + j)
-			}
-			// A forward change is picked up later in this same pass.
-			if dst := s.Target; dst >= 0 && dst < len(steps) {
-				if steps[dst].merge(out) && dst <= pc {
-					changed = true
-				}
-			}
-			if !s.Stop && pc+1 < len(steps) {
-				steps[pc+1].merge(out)
-			}
-		}
-	}
-}
-
-func (s *AssignmentStep) merge(out RegisterSet) (changed bool) {
-	if !s.Reached {
-		s.In, s.Reached = out, true
-		return true
-	}
-	for i, old := range s.In {
-		if v := old & out[i]; v != old {
-			s.In[i], changed = v, true
-		}
-	}
-	return changed
-}
-
 // DeadAfter reports whether the current value can be discarded at start.
 // The inspector reports reads and unknown effects as live. A full overwrite
-// ends the path. Branches follow the same rules as AssignmentStep.
+// ends the path. The inspector also supplies the alternate target and stop flag.
 func DeadAfter(n, start int, inspect func(pc int) (target int, stop, live bool)) bool {
 	if start >= n {
 		return true

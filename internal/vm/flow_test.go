@@ -5,25 +5,6 @@ import (
 	"testing"
 )
 
-// The first path reaches the exit with both registers set. The back
-// edge later supplies a path without register 1, forcing a second pass.
-func TestAssignmentJoin(t *testing.T) {
-	steps := []AssignmentStep{
-		{Target: 4},
-		{Dst: 1, Width: 1, Target: -1},
-		{Target: -1},
-		{Target: -1, Stop: true},
-		{Target: 2, Stop: true},
-		{Target: -1},
-	}
-	var inputs RegisterSet
-	inputs.Add(0)
-	AnalyzeAssignments(steps, inputs)
-	if !steps[3].Reached || !steps[3].In.Has(0) || steps[3].In.Has(1) || steps[5].Reached {
-		t.Fatal("incorrect assignment at branch join", steps)
-	}
-}
-
 // The back edge revisits the branch before the other path reads a value.
 // A full overwrite on that path makes the incoming value dead.
 func TestDeadAfter(t *testing.T) {
