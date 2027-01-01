@@ -276,7 +276,7 @@ func (b *scriptBox) classCall(id int, args ...Slot) Value {
 	// ValidateClasses guarantees that lifecycle methods have no captures.
 	fn := b.owner.program.code.Funcs[id-1]
 	if s := b.owner.hostSession; s != nil && s.phase == callbackActive {
-		out := s.request(&Closure{Fn: fn}, args)
+		out := s.request(callbackRequest{fn: fn}, args)
 		if len(out) == 0 {
 			return Value{}
 		}

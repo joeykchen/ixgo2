@@ -13,9 +13,10 @@ import (
 
 // Callback hosts are parked whenever they reenter the script. The script
 // runs on the original VM stack with its remaining instruction budget.
+// A direct call needs no environment. A zero request waits on a channel.
 type callbackRequest struct {
-	target *Closure // nil requests an asynchronous wait on args[0]
-	args   []Slot
+	fn  *Function
+	env *Closure
 }
 
 type callbackInvoker struct {
@@ -231,7 +232,7 @@ type callbackSession struct {
 	stop    func()
 	one     [1]Slot
 	results []Slot // host output, preserved across all script calls
-	reply   []Slot // callback output, borrowed only while the host runs
+	slots   []Slot // host arguments or reply on resume, callback arguments on yield
 	failure any
 	origins map[reflect.Value]*scriptPanic
 }
@@ -248,12 +249,11 @@ func pullHost(run iter.Seq[callbackRequest]) (func() (callbackRequest, bool), fu
 	// receives a final turn on cancellation so it can unwind before closing
 	// the channel. Only the VM can stop a host, and only while it is parked.
 	var state struct {
-		request           callbackRequest
 		failure           any
 		returned, stopped bool
 		start             func()
 	}
-	turn := make(chan struct{})
+	turn := make(chan callbackRequest)
 	state.start = func() {
 		defer func() {
 			state.failure = recover()
@@ -261,8 +261,7 @@ func pullHost(run iter.Seq[callbackRequest]) (func() (callbackRequest, bool), fu
 		}()
 		run(func(r callbackRequest) bool {
 			if !state.stopped {
-				state.request = r
-				turn <- struct{}{}
+				turn <- r
 				<-turn
 			}
 			return !state.stopped
@@ -275,11 +274,9 @@ func pullHost(run iter.Seq[callbackRequest]) (func() (callbackRequest, bool), fu
 			state.start = nil
 			go start()
 		} else {
-			turn <- struct{}{}
+			turn <- callbackRequest{}
 		}
-		if _, more := <-turn; more {
-			r := state.request
-			state.request = callbackRequest{}
+		if r, more := <-turn; more {
 			return r, true
 		}
 		if state.failure != nil {
@@ -319,20 +316,20 @@ func (s *callbackSession) fail(p *scriptPanic) {
 }
 
 func parkHost(i *Instance, activity *trace.Activity, args []Slot, host *CallbackHost) *callbackSession {
-	s := new(callbackSession)
+	s := &callbackSession{slots: args}
 	if n := len(host.layout.Out); n <= len(s.one) {
 		s.results = s.one[:n]
 	} else {
 		s.results = make([]Slot, n)
 	}
-	s.start(i, activity, func(invoke callbackInvoker) { host.run(args, invoke, s.results) })
+	s.start(i, activity, host.run)
 	return s
 }
 
 // A saved callback belongs to its registering session, but only the
 // innermost running host can yield to the VM. An async wait or a completed
 // registration instead starts a separate retained call.
-func (s *callbackSession) start(i *Instance, activity *trace.Activity, run func(callbackInvoker)) {
+func (s *callbackSession) start(i *Instance, activity *trace.Activity, run callbackFunc) {
 	s.activity = activity
 	s.next, s.stop = pullHost(func(yield func(callbackRequest) bool) {
 		s.yield = yield
@@ -346,24 +343,28 @@ func (s *callbackSession) start(i *Instance, activity *trace.Activity, run func(
 				panic(v)
 			}
 		}()
-		run(callbackInvoker{i, func(cl *Closure, args []Slot) []Slot {
+		invoke := callbackInvoker{i, func(cl *Closure, args []Slot) []Slot {
 			if s.phase == callbackStopping || i.stoppingHost() {
 				return cl.stoppedResults()
 			}
 			if s.phase == callbackActive && i.hostSession != nil {
-				return i.hostSession.request(cl, args)
+				return i.hostSession.request(callbackRequest{env: cl}, args)
 			}
 			return i.callRetained(cl, args)
-		}})
+		}}
+		run(s.slots, invoke, s.results)
 	})
 }
 
-func (s *callbackSession) request(cl *Closure, args []Slot) []Slot {
-	if cl == nil {
+func (s *callbackSession) request(req callbackRequest, args []Slot) []Slot {
+	if req.env != nil {
+		req.fn = req.env.Fn
+	} else if req.fn == nil {
 		s.phase = callbackWaiting
 	}
 	s.activity.SetHost(false)
-	if !s.yield(callbackRequest{cl, args}) {
+	s.slots = args
+	if !s.yield(req) {
 		panic(cancelCallback{})
 	}
 	s.activity.SetHost(true)
@@ -372,12 +373,12 @@ func (s *callbackSession) request(cl *Closure, args []Slot) []Slot {
 		s.failure = nil
 		panic(v)
 	}
-	return s.reply
+	return s.slots
 }
 
-// Reentry may move the VM stack. Borrow the current reply only until the
-// host yields again, and never overwrite values it has already returned.
-func (s *callbackSession) resume(f *Func, top *Frame) (req callbackRequest, more bool) {
+// Reentry may move the VM stack. Take the callback arguments by value
+// and release the borrowed slice before the VM runs again.
+func (s *callbackSession) resume(f *Func, top *Frame) (req callbackRequest, args []Slot, more bool) {
 	i := f.state.Instance
 	// An escaping panic must not route subsequent script defers into a
 	// completed host. Only a parked call belongs to the parent frame.
@@ -386,7 +387,7 @@ func (s *callbackSession) resume(f *Func, top *Frame) (req callbackRequest, more
 	i.hostSession = s
 	defer func() {
 		i.hostSession = outer
-		s.reply = nil
+		s.slots = nil
 		if more {
 			top.host = s
 			f.countHost(s, 1)
@@ -406,7 +407,8 @@ func (s *callbackSession) resume(f *Func, top *Frame) (req callbackRequest, more
 			panic(v)
 		}
 	}()
-	return s.next()
+	req, more = s.next()
+	return req, s.slots, more
 }
 
 // No script callback can reenter the VM when all callback arguments are
@@ -518,17 +520,17 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int, le
 		}
 		s = parkHost(f.state.Instance, f.state.activity, r[:session], host)
 	}
-	req, more := s.resume(f, top)
+	req, args, more := s.resume(f, top)
 	if !more {
 		copy(r[session+1:], s.results)
 		clear(s.results)
 		return host.returnPC()
 	}
-	if req.target == nil {
-		r[len(r)-2] = req.args[0]
+	if s.phase == callbackWaiting {
+		r[len(r)-2] = args[0]
 		return callbackWaitPC
 	}
-	f.enter(req.target.Fn, req.target, req.args, 0, pc)
+	f.enter(req.fn, req.env, args, 0, pc)
 	return 0
 }
 
@@ -540,7 +542,7 @@ func (f *Func) nestedHost(top *Frame, r []Slot, in Instruction, pc int) bool {
 	if s == nil {
 		s = &callbackSession{plain: true, results: r}
 		fn := top.Fn
-		s.start(f.state.Instance, f.state.activity, func(callbackInvoker) {
+		s.start(f.state.Instance, f.state.activity, func(_ []Slot, _ callbackInvoker, r []Slot) {
 			if in.Op == OpDirectCall {
 				r[in.A].X.(DirectInvoker).call(f, r, in.D, in.B)
 			} else if in.Op == opInstanceHost {
@@ -550,14 +552,14 @@ func (f *Func) nestedHost(top *Frame, r []Slot, in Instruction, pc int) bool {
 			}
 		})
 	}
-	req, more := s.resume(f, top)
+	req, args, more := s.resume(f, top)
 	if !more {
 		if len(r) > 0 && &r[0] != &s.results[0] {
 			copy(r, s.results)
 		}
 		return false
 	}
-	f.enter(req.target.Fn, req.target, req.args, 0, pc-1)
+	f.enter(req.fn, req.env, args, 0, pc-1)
 	return true
 }
 
@@ -591,7 +593,7 @@ func (fr *Frame) deliverReply(regs, values []Slot) {
 		start := fr.Base + int(fr.Fn.Code[0].A) + 1
 		buf = regs[start : start : fr.Base+fr.Fn.Size-1]
 	}
-	s.reply = append(buf, values...)
+	s.slots = append(buf, values...)
 }
 
 func (i *Instance) stoppingHost() bool {
@@ -603,7 +605,7 @@ func (cb *callbackSession) prepareStop(i *Instance) func() {
 		return nil
 	}
 	cb.phase = callbackStopping
-	cb.failure, cb.origins, cb.reply = nil, nil, nil
+	cb.failure, cb.origins, cb.slots = nil, nil, nil
 	return func() {
 		// Host defers can also invoke classes or callbacks retained from a
 		// different session. Expose the stop only while those defers run.

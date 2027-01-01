@@ -44,11 +44,12 @@ func TestClassMethodValidation(t *testing.T) {
 	code := Code{Classes: plan, Funcs: []*Function{
 		{FunctionCode: FunctionCode{Params: []Kind{PointerKind}}},
 		{FunctionCode: FunctionCode{Params: []Kind{PointerKind, AnyKind}}},
+		{FunctionCode: FunctionCode{Params: []Kind{PointerKind}, Captures: []Capture{{}}}},
 	}}
 	if err := code.ValidateClasses(); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []int{0, -1, 2, 3} {
+	for _, bad := range []int{0, -1, 2, 3, 4} {
 		plan.Root.Entry = bad
 		if code.ValidateClasses() == nil {
 			t.Errorf("accepted entry %d", bad)
