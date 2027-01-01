@@ -219,18 +219,45 @@ func (l Layout) CheckCapacity(n int) {
 	}
 }
 
-func (l Layout) initialize(a []Slot) { fillSlots(a, l.Zero, false) }
+func (l Layout) initialize(a []Slot) {
+	if len(a) == 0 {
+		return
+	}
+	slot := l.Zero
+	zero, record := slot.X.(Fields)
+	width := len(zero)
+	if width == 0 {
+		// Empty records use typed nil fields. Arrays already copy on write.
+		if record {
+			slot.X = zero.Clone()
+		}
+		for i := range a {
+			Load(&a[i], &slot)
+		}
+		return
+	}
+
+	// Limit what a field address can retain to a small block or one wide row.
+	const batchSlots = 16
+	batchRows := max(1, batchSlots/width)
+	var buf Fields
+	for i := range a {
+		if len(buf) == 0 {
+			buf = make(Fields, min(batchRows, len(a)-i)*width)
+		}
+		row := buf[:width:width] // A row cannot grow into the next one.
+		buf = buf[width:]
+		copy(row, zero)
+		detachSlots(row)
+		slot.X = row
+		a[i] = slot
+	}
+}
 
 // Clear preserves existing field addresses and array views.
-func (l Layout) Clear(a []Slot) { fillSlots(a, l.Zero, true) }
-
-func fillSlots(a []Slot, zero Slot, preserve bool) {
+func (l Layout) Clear(a []Slot) {
 	for i := range a {
-		if preserve {
-			StoreSlot(&a[i], &zero)
-		} else {
-			a[i] = Copy(zero)
-		}
+		StoreSlot(&a[i], &l.Zero)
 	}
 }
 

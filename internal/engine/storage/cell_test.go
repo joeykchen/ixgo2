@@ -34,6 +34,33 @@ func TestNestedStorageViews(t *testing.T) {
 	}
 }
 
+func TestRecordFieldStorage(t *testing.T) {
+	empty := NewLayout(Slot{X: Fields{}}, 0).Make(1, 1)
+	if fields, ok := empty[0].X.(Fields); !ok || fields != nil {
+		t.Fatal("empty record lost its typed nil fields")
+	}
+
+	child := Fields{{I: 7}}
+	zero := Fields{{X: child}, {}}
+	layout := NewLayout(Slot{X: zero}, 3)
+	a := layout.Make(0, 3)
+	b := layout.Grow(a, 17)
+	for _, rows := range [][]Slot{a, b} {
+		for i, slot := range rows[:cap(rows)] {
+			row := slot.X.(Fields)
+			nested := row[0].X.(Fields)
+			if cap(row) != len(zero) || row[1].I != 0 || nested[0].I != 7 {
+				t.Fatalf("row %d has shared or uninitialized fields", i)
+			}
+			row[1].I++
+			nested[0].I++
+		}
+	}
+	if zero[1].I != 0 || child[0].I != 7 {
+		t.Fatal("row modified the zero template")
+	}
+}
+
 func TestRecordAssignment(t *testing.T) {
 	layout := Layout{Zero: Slot{X: Fields{{}}}, Limit: 4}
 	a := layout.Make(2, 3)
