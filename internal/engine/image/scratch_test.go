@@ -11,13 +11,20 @@ import (
 
 func TestRecycleLoad(t *testing.T) {
 	plan := &bytecode.ClassPlan{Works: []bytecode.Class{{Name: "Job"}}}
-	img := &Program{Target: "one", Classes: plan, Functions: []engine.FunctionImage{{Name: "first"}, {Name: "last"}}}
+	inits := []engine.Reg{1}
+	img := &Program{
+		Target: "one", Classes: plan, Init: inits,
+		Functions: []engine.FunctionImage{{Name: "first"}, {Name: "last"}},
+	}
 	records := img.Functions
 	if !img.resetForLoad() || img.Target != "" || len(img.Functions) != 0 || cap(img.Functions) != 2 {
 		t.Fatal("loader kept image data")
 	}
 	if img.Classes != nil || len(plan.Works) != 1 || plan.Works[0].Name != "Job" {
 		t.Fatal("recycling must drop the class plan without clearing its contents")
+	}
+	if img.Init != nil || inits[0] != 1 {
+		t.Fatal("recycling must drop initializer IDs without clearing their contents")
 	}
 	for i := range records {
 		if !reflect.ValueOf(records[i]).IsZero() {
