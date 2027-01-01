@@ -220,32 +220,33 @@ func (l Layout) CheckCapacity(n int) {
 }
 
 func (l Layout) initialize(a []Slot) {
+	if len(a) == 0 {
+		return
+	}
 	zero, _ := l.Zero.X.(Fields)
 	width := len(zero)
-	if width == 0 || len(a) < 2 {
+
+	// Bound the storage a retained field can pin. Use the usual copy
+	// path unless at least two rows fit in a block.
+	const batchSlots = 16
+	if width == 0 || width > batchSlots/2 {
 		for i := range a {
 			a[i] = Copy(l.Zero)
 		}
 		return
 	}
 
-	// Limit how much storage one field can retain. A wider row gets
-	// its own allocation. Cap each row at its last field.
-	const batchSlots = 16
-	batchRows := max(1, batchSlots/width)
-	plain := zero.plain()
+	batchRows := batchSlots / width
 	slot := l.Zero
 	var buf Fields
 	for i := range a {
 		if len(buf) == 0 {
 			buf = make(Fields, min(batchRows, len(a)-i)*width)
 		}
-		row := buf[:width:width]
+		row := buf[:width:width] // A row cannot grow into the next one.
 		buf = buf[width:]
 		copy(row, zero)
-		if !plain {
-			detachSlots(row)
-		}
+		detachSlots(row)
 		slot.X = row
 		a[i] = slot
 	}
