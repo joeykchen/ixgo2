@@ -485,21 +485,13 @@ func (k Kind) keyElement(fields []KeyField) (Kind, []KeyField) {
 func (k Kind) BindKey(fields []KeyField) func(Slot) any {
 	switch {
 	case k.ArrayElem().IsInterface():
-		return func(v Slot) any { return arrayKey(storage.Read(v).X.([]any), interfaceKey) }
+		return func(v Slot) any { return compositeKey(storage.Read(v).X.([]any), interfaceKey) }
 	case k.SlotArray():
 		elem, fields := k.keyElement(fields)
 		key := elem.BindKey(fields)
-		return func(v Slot) any { return arrayKey(storage.Read(v).X.([]Slot), key) }
+		return func(v Slot) any { return compositeKey(storage.Read(v).X.([]Slot), key) }
 	case k == Structure:
-		projections := make([]func(Fields) any, 0, len(fields))
-		for i, f := range fields {
-			if f.Kind != Void {
-				key := f.Kind.BindKey(f.Fields)
-				projections = append(projections, func(r Fields) any { return key(storage.Read(r[i])) })
-			}
-		}
-		project := recordKey(projections)
-		return func(v Slot) any { return project(v.X.(Fields)) }
+		return recordKey(fields)
 	}
 	return simpleKey(k)
 }
@@ -550,17 +542,52 @@ func simpleKey(k Kind) func(Slot) any {
 	}
 }
 
-// Balanced pairs keep field order without a linear-depth hash for wide records.
-func recordKey(fields []func(Fields) any) func(Fields) any {
-	switch len(fields) {
-	case 0:
-		return func(Fields) any { return nil }
-	case 1:
-		return fields[0]
+// Keep the plan proportional to the non-blank fields, even in sparse records.
+func recordKey(fields []KeyField) func(Slot) any {
+	n := 0
+	for i := range fields {
+		if fields[i].Kind != Void {
+			n++
+		}
 	}
-	mid := len(fields) / 2
-	a, b := recordKey(fields[:mid]), recordKey(fields[mid:])
-	return func(r Fields) any { return [2]any{a(r), b(r)} }
+	if n == 0 {
+		return func(v Slot) any {
+			_ = v.X.(Fields)
+			return nil
+		}
+	}
+
+	type projection struct {
+		index uint16
+		kind  Kind
+		key   func(Slot) any // Scalars need only their kind.
+	}
+	plan := make([]projection, 0, n)
+	for i, f := range fields {
+		if f.Kind == Void {
+			continue
+		}
+		p := projection{index: uint16(i), kind: f.Kind}
+		if !f.Kind.IsScalar() {
+			p.key = f.Kind.BindKey(f.Fields)
+		}
+		plan = append(plan, p)
+	}
+
+	return func(v Slot) any {
+		r := v.X.(Fields)
+		project := func(p projection) any {
+			field := storage.Read(r[p.index])
+			if p.key == nil {
+				return Value{field, p.kind}.Interface()
+			}
+			return p.key(field)
+		}
+		if len(plan) == 1 {
+			return project(plan[0])
+		}
+		return compositeKey(plan, project)
+	}
 }
 
 // Equality uses the same layout as a map key, including blank fields.
@@ -739,13 +766,15 @@ func (p *EqualPlan) bind() func([]Slot) {
 }
 
 // A balanced key retains element order and comparison short-circuiting.
-func arrayKey[T any](a []T, key func(T) any) any {
+func compositeKey[T any](a []T, key func(T) any) any {
 	switch len(a) {
 	case 0:
 		return nil
 	case 1:
 		return key(a[0])
+	case 2:
+		return [2]any{key(a[0]), key(a[1])}
 	}
 	mid := len(a) / 2
-	return [2]any{arrayKey(a[:mid], key), arrayKey(a[mid:], key)}
+	return [2]any{compositeKey(a[:mid], key), compositeKey(a[mid:], key)}
 }
