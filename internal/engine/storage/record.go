@@ -219,18 +219,42 @@ func (l Layout) CheckCapacity(n int) {
 	}
 }
 
-func (l Layout) initialize(a []Slot) { fillSlots(a, l.Zero, false) }
+func (l Layout) initialize(a []Slot) {
+	zero, _ := l.Zero.X.(Fields)
+	width := len(zero)
+	if width == 0 || len(a) < 2 {
+		for i := range a {
+			a[i] = Copy(l.Zero)
+		}
+		return
+	}
+
+	// Limit how much storage one field can retain. A wider row gets
+	// its own allocation. Cap each row at its last field.
+	const batchSlots = 16
+	batchRows := max(1, batchSlots/width)
+	plain := zero.plain()
+	slot := l.Zero
+	var buf Fields
+	for i := range a {
+		if len(buf) == 0 {
+			buf = make(Fields, min(batchRows, len(a)-i)*width)
+		}
+		row := buf[:width:width]
+		buf = buf[width:]
+		copy(row, zero)
+		if !plain {
+			detachSlots(row)
+		}
+		slot.X = row
+		a[i] = slot
+	}
+}
 
 // Clear preserves existing field addresses and array views.
-func (l Layout) Clear(a []Slot) { fillSlots(a, l.Zero, true) }
-
-func fillSlots(a []Slot, zero Slot, preserve bool) {
+func (l Layout) Clear(a []Slot) {
 	for i := range a {
-		if preserve {
-			StoreSlot(&a[i], &zero)
-		} else {
-			a[i] = Copy(zero)
-		}
+		StoreSlot(&a[i], &l.Zero)
 	}
 }
 
