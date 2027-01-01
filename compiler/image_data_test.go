@@ -416,16 +416,22 @@ func TestImageInvalidAssertions(t *testing.T) {
 
 func TestRecordShapeImage(t *testing.T) {
 	child := engine.Fields{{}, {X: engine.Fields{}}}
-	original := &engine.RecordShape{Zero: engine.Fields{{X: child}, {}, {X: child}}, Slots: 7}
+	original := &engine.RecordShape{Zero: engine.Fields{{}, {X: child}, {}, {X: child}}, Slots: 8}
 	rows, err := original.SaveImage()
 	if err != nil {
 		t.Fatal(err)
+	}
+	want := engine.ImageRecord{
+		{Width: 4}, {Index: 2, Width: 2}, {Index: 4, Width: 2}, {Index: 6}, {Index: 8},
+	}
+	if !slices.Equal(rows, want) {
+		t.Fatalf("breadth-first layout = %v, want %v", rows, want)
 	}
 	got, err := rows.Restore()
 	if err != nil || !reflect.DeepEqual(got, original) {
 		t.Fatal(got, err)
 	}
-	a, b := got.Zero[0].X.(engine.Fields), got.Zero[2].X.(engine.Fields)
+	a, b := got.Zero[1].X.(engine.Fields), got.Zero[3].X.(engine.Fields)
 	a[0].I = 2
 	if b[0].I != 0 || child[0].I != 0 {
 		t.Fatal("overlapping record fields")

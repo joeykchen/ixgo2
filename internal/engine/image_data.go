@@ -31,24 +31,45 @@ func (s *RecordShape) SaveImage() (ImageRecord, error) {
 }
 
 func saveRecord(root Fields) (ImageRecord, error) {
-	rows := ImageRecord{{Width: len(root)}}
-	queue := []Fields{root}
-	fields := 0
+	var rows ImageRecord
+	queue := make([]Fields, 1, 4)
+	queue[0] = root
+	base := 0
 	for j := 0; j < len(queue); j++ {
-		if len(queue[j]) >= math.MaxUint16 || len(queue[j]) > MaxSlots-fields {
+		slots := queue[j]
+		if len(slots) >= math.MaxUint16 || len(slots) > MaxSlots-base {
 			return nil, fmt.Errorf("ixgo2: invalid record size")
 		}
-		for _, v := range queue[j] {
-			fields++
+		if j == 0 {
+			// Leading zero slots count towards field indices but need no rows.
+			for base < len(root) && root[base] == (Slot{}) {
+				base++
+			}
+			if base == len(root) {
+				return ImageRecord{{Width: base}}, nil
+			}
+			slots = root[base:]
+			// Reserve a row for the root and each direct child, even empty ones.
+			n := 1
+			for i := range slots {
+				if slots[i].X != nil {
+					n++
+				}
+			}
+			rows = make(ImageRecord, 1, n)
+			rows[0].Width = len(root)
+		}
+		for i := range slots {
+			if slots[i] == (Slot{}) {
+				continue
+			}
+			v := slots[i]
 			obj := v.X
 			v.X = nil
 			if v != (Slot{}) {
 				return nil, fmt.Errorf("ixgo2: nonzero record field")
 			}
-			if obj == nil {
-				continue
-			}
-			row := bytecode.RecordEntry[Kind]{Index: fields}
+			row := bytecode.RecordEntry[Kind]{Index: base + i + 1}
 			child, ok := obj.(Fields)
 			if !ok {
 				var err error
@@ -63,6 +84,7 @@ func saveRecord(root Fields) (ImageRecord, error) {
 				queue = append(queue, child)
 			}
 		}
+		base += len(slots)
 	}
 	return rows, nil
 }
