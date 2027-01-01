@@ -132,15 +132,15 @@ func (v *ImageDynamic) Restore(p *Program, bindings Bindings) (*DynamicType, err
 		if p.code.Symbols == nil {
 			return nil, fmt.Errorf("ixgo2: missing method symbols")
 		}
-		t.ReflectInfo = &ReflectInfo{}
-		for _, m := range v.Listed {
+		t.ReflectInfo = &ReflectInfo{Listed: make(methodList, len(v.Listed))}
+		for j, m := range v.Listed {
 			id := m.Function
 			if int(id) >= len(p.code.Funcs) || !p.code.Funcs[id].MethodWrap || !token.IsExported(p.code.Funcs[id].Name) {
 				return nil, fmt.Errorf("ixgo2: invalid method wrapper %d", id)
 			}
 			f := p.code.Funcs[id]
 			p.code.Symbols.Methods[f] = m.Identity
-			t.Listed = append(t.Listed, ReflectedMethod{Name: f.Name, Wrapper: f})
+			t.Listed[j] = ReflectedMethod{Name: f.Name, Wrapper: f}
 		}
 	}
 	if v.Check != "" {

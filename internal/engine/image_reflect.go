@@ -120,13 +120,20 @@ func (v *imageSymbols) linkAdapters(link *imageLinker) error {
 				return fmt.Errorf("ixgo2: invalid reflection signature for %s", t.Name)
 			}
 		}
-		for _, m := range a.Methods {
+		if len(a.Methods) == 0 {
+			continue
+		}
+		// ImageDynamic.Restore may already have installed symbol-only wrappers.
+		listed := make(methodList, len(t.Listed)+len(a.Methods))
+		start := copy(listed, t.Listed)
+		for j, m := range a.Methods {
 			x, ok := m.resolve(link, t)
 			if !ok {
 				return fmt.Errorf("ixgo2: invalid reflected method %s.%s", t.Name, m.Name)
 			}
-			t.Listed = append(t.Listed, x)
+			listed[start+j] = x
 		}
+		t.Listed = listed
 	}
 	return nil
 }
