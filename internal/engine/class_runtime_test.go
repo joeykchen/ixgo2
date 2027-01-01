@@ -121,23 +121,30 @@ func TestClassGroupLayouts(t *testing.T) {
 	}
 	code := Code{Files: token.NewFileSet(), Classes: plan}
 	code.AddGroupZero(6, Slot{X: Fields{{}}})
-	snapshot := func() *ProgramImage {
-		s, err := Snapshot(newProgram(code))
+	snapshot := func(rewrite bool) *ProgramImage {
+		s, err := Snapshot(newProgram(code), rewrite)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return &s.ProgramImage
 	}
-	if snapshot().GroupShapes != nil {
+	view := snapshot(false)
+	if view.Classes != plan {
+		t.Fatal("read-only snapshot copied the class plan")
+	}
+	if view.GroupShapes != nil {
 		t.Fatal("ordinary copy stored a group layout")
 	}
 	code.AddGroupZero(8, Slot{X: []int{0, 0}})
-	img := snapshot()
+	img := snapshot(true)
 	if len(img.GroupShapes) != 2 || img.GroupShapes[1] != nil {
 		t.Fatal("repeated or unnecessary layout")
 	}
 	fields := img.Classes.Works[0].Fields
 	fields[0].Copy, fields[2].Copy = 2, 2
+	if plan.Works[0].Fields[0].Copy != 8 {
+		t.Fatal("renumbering the snapshot changed the program's class plan")
+	}
 	z, err := img.restoreGroupZeros()
 	ints, _ := z[2].([]int)
 	if err != nil || len(z) != 1 || !slices.Equal(ints, []int{0, 0}) {

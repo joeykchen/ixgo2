@@ -16,7 +16,7 @@ import (
 )
 
 func TestImageEmptyHostSymbols(t *testing.T) {
-	img, err := Snapshot(newProgram(Code{Files: token.NewFileSet(), Symbols: NewHostSymbols(0, 0)}))
+	img, err := Snapshot(newProgram(Code{Files: token.NewFileSet(), Symbols: NewHostSymbols(0, 0)}), false)
 	if err != nil {
 		t.Fatal(err)
 	}

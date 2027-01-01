@@ -58,7 +58,7 @@ func writeProgram(w *bytecode.Writer, img *Program) {
 }
 
 func (x *functionIndex) collect(p *engine.Program, entries []string) (*Program, error) {
-	img, err := engine.Snapshot(p)
+	img, err := engine.Snapshot(p, entries != nil)
 	if err != nil {
 		return nil, err
 	}

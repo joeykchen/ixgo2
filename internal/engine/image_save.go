@@ -16,7 +16,8 @@ type snapshot struct {
 }
 
 // Snapshot captures the program metadata shared by all entry points.
-func Snapshot(p *Program) (*snapshot, error) {
+// A full image borrows the class plan. Renumbering methods needs a private copy.
+func Snapshot(p *Program, rewriteClasses bool) (*snapshot, error) {
 	if p == nil || p.code.Files == nil {
 		return nil, fmt.Errorf("ixgo2: no compiled program")
 	}
@@ -28,7 +29,11 @@ func Snapshot(p *Program) (*snapshot, error) {
 	img.Globals, img.Tracing, img.Finalizers = p.code.GlobalCount, p.code.Tracing, p.code.Finalizers
 	img.saveEmbedded(p)
 	img.ScopeDigests = p.code.scopeDigests
-	img.Classes = p.code.Classes.Clone()
+	if rewriteClasses {
+		img.Classes = p.Classes()
+	} else {
+		img.Classes = p.code.Classes
+	}
 	if len(p.code.groupZeros) != 0 {
 		methods := groupCopyMethods(img.Classes)
 		img.GroupShapes = make([]ImageRecord, len(methods))
