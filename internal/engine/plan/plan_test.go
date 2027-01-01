@@ -121,32 +121,60 @@ func TestLeafRejectsUnavailableInputs(t *testing.T) {
 	}
 }
 
+func (a *ReuseAnalysis) decodeVM(in vm.Instruction) (vm.Writes, bool, bool) {
+	w, ok := in.RegisterEffects(a.Read)
+	return w, in.Op == vm.Jump, ok
+}
+
 func TestFixedWindow(t *testing.T) {
 	w := Window{Size: 3, Params: 1}
 	w.Fixed.Add(1)
 	code := []vm.Instruction{{Op: vm.CopyInt, D: 1, A: 0}}
 	var reuse ReuseAnalysis
-	if _, ok := reuse.Analyze(w, code, func(in vm.Instruction) (vm.Writes, bool, bool) {
-		return vm.Writes{First: in.D, Full: 1}, false, true
-	}, nil); ok {
+	if _, ok := reuse.Analyze(w, code, reuse.decodeVM); ok {
 		t.Fatal("write to a captured cell cannot reuse the window")
 	}
 }
 
-func TestReuseAnalysisResetsReachability(t *testing.T) {
-	// Grow twice, then revisit shorter functions with different exit points.
+func TestReuseJoin(t *testing.T) {
+	// The fallthrough path assigns r1. The back edge reaches pc 2 without
+	// that write. The unreachable loop's partial write still resets r4,
+	// but its read of r3 does not count.
+	code := []vm.Instruction{
+		{Op: vm.True, D: 4},
+		{Op: vm.Move, D: 1},
+		{Op: vm.Move, D: 2, A: 1},
+		{Op: vm.Jump, D: 0},
+		{Op: vm.Jump, D: 2},
+		{Op: vm.Next, A: 4, B: 3},
+	}
 	var reuse ReuseAnalysis
+	regs, ok := reuse.Analyze(Window{Size: 5, Params: 1}, code, reuse.decodeVM)
+	if !ok || !slices.Equal(regs, []uint16{1, 4}) {
+		t.Fatalf("reset %v, reusable %v", regs, ok)
+	}
+}
+
+func TestReuseAnalysisResetsReachability(t *testing.T) {
+	var reuse ReuseAnalysis
+	frame := Window{Size: 3, Params: 1}
 	code := make([]vm.Instruction, 3*len(reuse.small))
+	for i := range code {
+		code[i].Op = vm.Move
+	}
 	code[1].A, code[2].A = 1, 2
-	for _, n := range []int{3, len(reuse.small) + 1, len(code), 2, len(code) - 1, 3, len(code)} {
-		stop := n == 2 || n == len(code)-1
-		regs, ok := reuse.Analyze(Window{Size: 3, Params: 1}, code[:n],
-			func(vm.Instruction) (vm.Writes, bool, bool) { return vm.Writes{}, stop, true },
-			func(in vm.Instruction, _ vm.RegisterSet) (r vm.RegisterSet) {
-				r.Add(in.A)
-				return
-			})
-		if !ok || stop && len(regs) != 0 || !stop && !slices.Equal(regs, []uint16{1, 2}) {
+	if _, ok := reuse.Analyze(frame, code, reuse.decodeVM); !ok || reuse.large != nil {
+		t.Fatal("straight-line code should reuse a frame without a flow table")
+	}
+	// Grow twice, then revisit shorter functions with different exit points.
+	for _, n := range []int{4, len(reuse.small) + 2, len(code), 4, len(code) - 1, 5, len(code)} {
+		skip := n == 4 || n == len(code)-1
+		code[0] = vm.Instruction{Op: vm.True, D: uint16(n - 1)}
+		if skip {
+			code[0].Op = vm.Jump
+		}
+		regs, ok := reuse.Analyze(frame, code[:n], reuse.decodeVM)
+		if !ok || skip && len(regs) != 0 || !skip && !slices.Equal(regs, []uint16{1, 2}) {
 			t.Fatalf("length %d: reset %v, reusable %v", n, regs, ok)
 		}
 	}

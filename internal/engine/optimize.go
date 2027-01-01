@@ -112,11 +112,13 @@ func (p *Program) planCalls() {
 		if scanChains && !fn.Memo {
 			fn.planHostChains(producers, hasGuardExits)
 		}
-		fn.planLocalOps()
+		tryReuse := fn.planLocalOps()
 		fn.planLocalStorage()
 		fn.planFrameCells()
 		fn.planAggregateReads()
-		fn.planReusable(&reuse)
+		if tryReuse {
+			fn.planReusable(&reuse)
+		}
 		fn.planComparisons()
 	}
 	// Only direct callers need another look. Keep the usual reserve for
@@ -185,7 +187,9 @@ func (fn *Function) planAggregateField(pc int, dead func(Reg, int) bool) bool {
 
 // Size the initial stack and fold immediately invoked closures and methods.
 // Keep the ordinary sequence available for observers and short budgets.
-func (fn *Function) planLocalOps() {
+// Report whether these calls leave frame reuse possible.
+func (fn *Function) planLocalOps() bool {
+	tryReuse := true
 	var protected *vm.RegisterSet
 	fn.entryFrames = 1
 	for pc, call := range fn.Code {
@@ -200,6 +204,11 @@ func (fn *Function) planLocalOps() {
 			fallthrough
 		case OpIndirect, OpDefer, OpDeferIndirect, OpHostCallback, OpDirectCall, OpReflectCall:
 			fn.entryFrames = initialFrameCapacity
+			// Unknown call effects rule out reuse even on a dead path.
+			// Check here before analyzing a potentially long prefix.
+			if tryReuse && call.Op != vm.Host {
+				_, tryReuse = fn.registerEffects(call, func(Reg) {})
+			}
 		case OpMapIter:
 			fn.planMapRange(pc + 1)
 		}
@@ -224,6 +233,7 @@ func (fn *Function) planLocalOps() {
 			fn.planClosureCall(pc, call)
 		}
 	}
+	return tryReuse
 }
 
 func (fn *Function) planClosureCall(pc int, call Instruction) {
@@ -452,16 +462,8 @@ func (fn *Function) planReusable(reuse *plan.ReuseAnalysis) {
 	fn.protectFixedSlots(&frame.Fixed)
 	fn.resetRegs, fn.Reusable = reuse.Analyze(frame, fn.Code,
 		func(in Instruction) (vm.Writes, bool, bool) {
-			w, ok := fn.registerEffects(in, func(Reg) {})
+			w, ok := fn.registerEffects(in, reuse.Read)
 			return w, noFallthrough(in.Op), ok
-		},
-		func(in Instruction, assigned vm.RegisterSet) (missing vm.RegisterSet) {
-			fn.registerEffects(in, func(src Reg) {
-				if !assigned.Has(src) {
-					missing.Add(src)
-				}
-			})
-			return
 		})
 }
 

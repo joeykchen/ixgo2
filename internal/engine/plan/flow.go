@@ -8,67 +8,126 @@ type Window struct {
 	Fixed        vm.RegisterSet
 }
 
-// ReuseAnalysis shares temporary dataflow storage across functions in one link.
-// Results never reference the scratch space.
+// ReuseAnalysis shares scratch space across functions in one link.
+// The returned reset list never refers to this storage.
 type ReuseAnalysis struct {
-	small [24]vm.AssignmentStep // about 2 KiB on the linker's stack
-	large []vm.AssignmentStep
+	assigned, reset vm.RegisterSet
+	reached         bool
+	small           [24]incoming
+	large           []incoming
 }
 
-// Analyze computes the slots that must be reset before a frame can be reused.
-// The engine decodes host and extension operands based on the current link.
-// The first callback reports writes, control flow and whether the instruction
-// is understood. The second reports reads outside the incoming set.
+// Read records a source operand before the instruction's writes take effect.
+func (a *ReuseAnalysis) Read(src uint16) {
+	if a.reached && !a.assigned.Has(src) {
+		a.reset.Add(src)
+	}
+}
+
+type incoming struct {
+	assigned      vm.RegisterSet
+	seen, pending bool
+}
+
+// A register must be assigned on every path. Revisit the instruction only
+// when a new path removes an assignment or makes it reachable.
+func (s *incoming) merge(out vm.RegisterSet) {
+	if !s.seen {
+		s.assigned, s.seen, s.pending = out, true, true
+		return
+	}
+	for i, old := range s.assigned {
+		if v := old & out[i]; v != old {
+			s.assigned[i], s.pending = v, true
+		}
+	}
+}
+
+func (a *ReuseAnalysis) buffer(n int) []incoming {
+	buf := a.large
+	if buf == nil {
+		buf = a.small[:]
+	}
+	if n > len(buf) {
+		a.large = make([]incoming, max(n, 3*len(buf)/2))
+		return a.large[:n]
+	}
+	clear(buf[:n])
+	return buf[:n]
+}
+
+// Analyze computes the registers to clear before reusing a frame. The decoder
+// calls Read for each source, then reports the writes, whether fallthrough stops
+// and whether the instruction is understood.
 func (a *ReuseAnalysis) Analyze(frame Window, code []vm.Instruction,
-	writes func(vm.Instruction) (vm.Writes, bool, bool),
-	unassigned func(vm.Instruction, vm.RegisterSet) vm.RegisterSet,
+	decode func(vm.Instruction) (vm.Writes, bool, bool),
 ) ([]uint16, bool) {
-	var reset vm.RegisterSet
 	initial := frame.Fixed
 	for i := range frame.Params {
 		initial.Add(uint16(i))
 	}
-	steps := a.large
-	if steps == nil {
-		steps = a.small[:]
-	}
-	if len(code) > len(steps) {
-		// Leave room for larger functions. Each step is overwritten below.
-		a.large = make([]vm.AssignmentStep, max(len(code), 3*len(steps)/2))
-		steps = a.large
-	}
-	steps = steps[:len(code)]
-	for pc, in := range code {
-		w, stop, ok := writes(in)
-		width := w.Full + w.Partial
-		if !ok || width > 0 && int(w.First)+width > frame.Size {
-			return nil, false
-		}
-		for j := range width {
-			dst := w.First + uint16(j)
-			if frame.Fixed.Has(dst) {
+	a.assigned, a.reset, a.reached = initial, vm.RegisterSet{}, true
+	var inputs []incoming
+	n := len(code)
+	base := n // inputs[0] corresponds to code[base]
+	for start := 0; start < n; {
+		next := n // earliest changed input already passed in this scan
+		for pc := start; pc < n; pc++ {
+			if pc >= base {
+				s := &inputs[pc-base]
+				a.reached = s.pending
+				if a.reached {
+					a.assigned, s.pending = s.assigned, false
+				} else if start != 0 {
+					continue
+				}
+			}
+			// The first pass also checks unreachable instructions. Unknown
+			// effects and writes to fixed slots always rule out reuse.
+			in := code[pc]
+			w, stop, ok := decode(in)
+			width := w.Full + w.Partial
+			if !ok || width > 0 && int(w.First)+width > frame.Size {
 				return nil, false
 			}
-			if j >= w.Full {
-				reset.Add(dst)
+			for j := range width {
+				dst := w.First + uint16(j)
+				if frame.Fixed.Has(dst) {
+					return nil, false
+				}
+				a.assigned.Add(dst)
+				if j >= w.Full {
+					a.reset.Add(dst)
+				}
+			}
+			if !a.reached {
+				continue
+			}
+			a.reached = !stop
+			dst := in.BranchTarget(pc)
+			// All paths share the prefix up to the first forward branch.
+			// Edges back into it cannot remove assignments.
+			if dst > pc && dst < n && inputs == nil {
+				base = pc + 1
+				inputs = a.buffer(n - base)
+			}
+			if dst >= base && dst < n {
+				s := &inputs[dst-base]
+				s.merge(a.assigned)
+				if dst < pc && s.pending {
+					next = min(next, dst)
+				}
+			}
+			if inputs != nil && a.reached && pc+1 < n {
+				inputs[pc+1-base].merge(a.assigned)
 			}
 		}
-		steps[pc] = vm.AssignmentStep{Target: in.BranchTarget(pc), Stop: stop, Dst: w.First, Width: uint16(width)}
-	}
-	vm.AnalyzeAssignments(steps, initial)
-	for pc, in := range code {
-		s := &steps[pc]
-		if s.Reached {
-			missing := unassigned(in, s.In)
-			for i, word := range missing {
-				reset[i] |= word
-			}
-		}
+		start = next
 	}
 	var regs []uint16
 	for i := range frame.Size {
 		r := uint16(i)
-		if reset.Has(r) && !initial.Has(r) {
+		if a.reset.Has(r) && !initial.Has(r) {
 			regs = append(regs, r)
 		}
 	}
