@@ -10,13 +10,10 @@ func Generic(s *types.Selection) bool {
 	return ok && m.Signature().TypeParams().Len() != 0
 }
 
-// Lookup returns an exported method usable at runtime.
-func Lookup(set *types.MethodSet, name string) *types.Selection {
-	s := set.Lookup(nil, name)
-	if s != nil && Generic(s) {
-		return nil
-	}
-	return s
+// Lookup reports whether name selects an exported method usable at runtime.
+func Lookup(typ types.Type, name string) (types.Selection, bool) {
+	s, ok := types.LookupSelection(typ, false, nil, name)
+	return s, ok && s.Kind() == types.MethodVal && !Generic(&s)
 }
 
 // Receiver defers building a method set when a declaration proves it is nonempty.

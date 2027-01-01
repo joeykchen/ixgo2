@@ -230,19 +230,18 @@ func (b *emitter) formatWindow(pos token.Pos, h *declaredHost, src engine.Reg) *
 }
 
 func (b *emitter) printArgument(pos token.Pos, typ types.Type, arg engine.Variable) engine.Variable {
-	methods := types.NewMethodSet(typ)
-	sel, invalid := printSelection(methods)
-	if methodset.Lookup(methods, "Format") != nil {
+	sel, invalid := printSelection(typ)
+	if _, ok := methodset.Lookup(typ, "Format"); ok {
 		b.fail(pos, "%s host arguments are unsupported", arg.Kind)
 	}
 	dst := b.alloc(pos)
 	switch {
-	case sel != nil:
+	case sel.Obj() != nil:
 		recv := arg.Index
 		if arg.Kind == engine.Structure {
 			recv = b.freeze(pos, recv, arg.Kind)
 		}
-		b.emit(pos, engine.OpCall, dst, b.methodTarget(sel, sel.Obj().(*types.Func), nil), recv)
+		b.emit(pos, engine.OpCall, dst, b.methodTarget(&sel, sel.Obj().(*types.Func), nil), recv)
 		b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderString, Src: dst, Dst: dst})
 	case arg.Kind == engine.Structure:
 		b.printRecord(pos, typ.Underlying().(*types.Struct), dst, arg.Index, engine.RenderRecord)
@@ -254,9 +253,9 @@ func (b *emitter) printArgument(pos token.Pos, typ types.Type, arg engine.Variab
 	return engine.Variable{Index: dst, Kind: engine.AnyKind}
 }
 
-func printSelection(methods *types.MethodSet) (selected *types.Selection, invalid bool) {
+func printSelection(typ types.Type) (selected types.Selection, invalid bool) {
 	for _, name := range []string{"Error", "String"} {
-		if sel := methodset.Lookup(methods, name); sel != nil {
+		if sel, ok := methodset.Lookup(typ, name); ok {
 			sig := sel.Obj().(*types.Func).Signature()
 			if sig.Params().Len() == 0 && sig.Results().Len() == 1 && types.Identical(sig.Results().At(0).Type(), types.Typ[types.String]) {
 				return sel, false
@@ -264,7 +263,7 @@ func printSelection(methods *types.MethodSet) (selected *types.Selection, invali
 			invalid = true
 		}
 	}
-	return nil, invalid
+	return types.Selection{}, invalid
 }
 
 func (b *emitter) printRecord(pos token.Pos, st *types.Struct, dst, src engine.Reg, op engine.PrintOp) {
