@@ -97,7 +97,24 @@ func (b *emitter) recordDebug(obj types.Object, r engine.DebugRef) {
 		if r.Address {
 			return
 		}
-		r.Signature = b.debugSignature(obj, t)
+
+		// Each declaration has its own signature, even when the Go type is shared.
+		// A cached nil remembers a failed field check.
+		if r.Signature, ok = b.debugSigs[obj]; !ok {
+			if t.Recv() != nil || t.Variadic() || t.Params().Len()+t.Results().Len() > bytecode.MaxDebugParams {
+				return
+			}
+			r.Signature = &bytecode.DebugSignature{
+				Params: debugFields(t.Params()), Results: debugFields(t.Results()),
+			}
+			if !r.ValidType() {
+				r.Signature = nil
+			}
+			if b.debugSigs == nil {
+				b.debugSigs = make(map[types.Object]*bytecode.DebugSignature)
+			}
+			b.debugSigs[obj] = r.Signature
+		}
 		if r.Signature == nil {
 			return
 		}
@@ -110,28 +127,6 @@ func (b *emitter) recordDebug(obj types.Object, r engine.DebugRef) {
 		r.Kind = b.kind(typ, r.Pos)
 	}
 	b.f.Refs = append(refs, r)
-}
-
-// Signature pointers identify declarations, even when the Go type is shared.
-// Cache a failed field check as nil to avoid rescanning the entire signature.
-func (c *compilation) debugSignature(obj types.Object, t *types.Signature) *bytecode.DebugSignature {
-	if s, ok := c.debugSigs[obj]; ok {
-		return s
-	}
-	if t.Recv() != nil || t.Variadic() || t.Params().Len()+t.Results().Len() > bytecode.MaxDebugParams {
-		return nil
-	}
-	r := engine.DebugRef{Signature: &bytecode.DebugSignature{
-		Params: debugFields(t.Params()), Results: debugFields(t.Results()),
-	}}
-	if !r.ValidType() {
-		r.Signature = nil
-	}
-	if c.debugSigs == nil {
-		c.debugSigs = make(map[types.Object]*bytecode.DebugSignature)
-	}
-	c.debugSigs[obj] = r.Signature
-	return r.Signature
 }
 
 func debugBasic(typ types.Type) uint8 {
