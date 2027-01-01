@@ -31,9 +31,6 @@ func (s *RecordShape) SaveImage() (ImageRecord, error) {
 }
 
 func saveRecord(root Fields) (ImageRecord, error) {
-	if len(root) == 0 {
-		return ImageRecord{{}}, nil
-	}
 	var rows ImageRecord
 	queue := make([]Fields, 1, 4)
 	queue[0] = root
@@ -44,11 +41,18 @@ func saveRecord(root Fields) (ImageRecord, error) {
 			return nil, fmt.Errorf("ixgo2: invalid record size")
 		}
 		if j == 0 {
-			// Reserve the root and its direct children. Even a scalar
-			// array needs a row, but only nonempty children need queuing.
+			// Leading zero slots count towards field indices but need no rows.
+			for base < len(root) && root[base] == (Slot{}) {
+				base++
+			}
+			if base == len(root) {
+				return ImageRecord{{Width: base}}, nil
+			}
+			slots = root[base:]
+			// Reserve a row for the root and each direct child, even empty ones.
 			n := 1
-			for i := range root {
-				if root[i].X != nil {
+			for i := range slots {
+				if slots[i].X != nil {
 					n++
 				}
 			}
