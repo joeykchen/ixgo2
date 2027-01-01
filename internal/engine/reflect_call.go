@@ -1,14 +1,17 @@
 package engine
 
 import (
+	"go/token"
 	"reflect"
+	"sort"
+	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/reflectx"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
-// go/types orders the exported method set by identifier. Share the regular
-// method target, including any promotion, pointer adjustment or instantiation.
+// ReflectedMethod shares the regular method target, including any
+// promotion, pointer adjustment or instantiation.
 type ReflectedMethod struct {
 	Name      string
 	Wrapper   *Function
@@ -27,20 +30,33 @@ func (ms methodList) at(i int) *ReflectedMethod {
 	}
 	return &ms[i]
 }
-func (ms methodList) index(name string) int {
-	// Method sets are emitted in identifier order. Keep the lookup on the
-	// common path allocation-free while avoiding a scan of the whole set.
-	lo, hi := 0, len(ms)
-	for lo < hi {
-		mid := int(uint(lo+hi) >> 1)
-		if ms[mid].Name < name {
-			lo = mid + 1
-		} else {
-			hi = mid
-		}
+
+// Reflection lists exported methods first, then private methods.
+// Each group is ordered by name.
+func (m *ReflectedMethod) before(name string, exported bool) bool {
+	if isExported := m.Path == ""; isExported != exported {
+		return isExported
 	}
-	if lo < len(ms) && ms[lo].Name == name {
-		return lo
+	return m.Name < name
+}
+
+// CompareReflectedMethods breaks ties by package path. Name lookups
+// ignore that last key and select the first matching private method.
+func CompareReflectedMethods(a, b ReflectedMethod) int {
+	if a.Name == b.Name {
+		return strings.Compare(a.Path, b.Path)
+	}
+	if a.before(b.Name, b.Path == "") {
+		return -1
+	}
+	return 1
+}
+
+func (ms methodList) index(name string) int {
+	exported := token.IsExported(name)
+	i := sort.Search(len(ms), func(i int) bool { return !ms[i].before(name, exported) })
+	if i < len(ms) && ms[i].Name == name {
+		return i
 	}
 	return -1
 }
@@ -151,28 +167,24 @@ func (v valueView) bindMethod(m *ReflectedMethod) Slot {
 		}
 		impl := x.owner.valueOf(data.X).withAccess(v.access)
 		ms := impl.methods()
-		return impl.bindMethodIndex(ms, ms.index(m.Name))
+		index := ms.index(m.Name)
+		return impl.bindMethod(ms.at(index))
 	}
 	// A reflected method keeps an addressable receiver live. The wrapper
 	// copies a value receiver at invocation, as for an ordinary method.
 	return valueView{box: &scriptBox{x.owner, m.Signature, m.bound(v.cell())}, access: v.access}.slot()
 }
 
-func (v valueView) bindMethodIndex(ms methodList, index int) Slot {
-	return v.bindMethod(ms.at(index))
-}
-
 func (v valueView) bindMethodAt(index int) Slot {
-	return v.bindMethodIndex(v.methods(), index)
+	return v.bindMethod(v.methods().at(index))
 }
 
 func (v valueView) bindMethodByName(name string) Slot {
-	methods := v.methods()
-	_, index := methods.find(name)
-	if index < 0 {
+	m, _ := v.methods().find(name)
+	if m == nil {
 		return Slot{}
 	}
-	return v.bindMethodIndex(methods, index)
+	return v.bindMethod(m)
 }
 
 func (m ReflectedMethod) bound(receiver *Slot) Slot {

@@ -94,3 +94,29 @@ func TestReflectInterfaceMethodIndex(t *testing.T) {
 	}`, nil)
 	ixgotest.CheckRoundTrip(t, p, true)
 }
+
+func TestReflectInterfaceMethodOrder(t *testing.T) {
+	p := ixgotest.Compile(t, `import ("reflect"; "pkg")
+	type Face interface { pkg.Hidden; Écho(); alpha(); zulu() }
+	type T struct { pkg.Base }
+	func (T) Écho() {}
+	func (T) alpha() {}
+	func (T) zulu() {}
+	func run() bool {
+		var x Face = T{}
+		v := reflect.ValueOf(&x).Elem()
+		t := v.Type()
+		for i, name := range []string{"Écho", "alpha", "zulu"} {
+			m, ok := t.MethodByName(name)
+			if !ok || m.Index != i || t.Method(i).Name != name || !v.MethodByName(name).IsValid() {
+				return false
+			}
+		}
+		return t.NumMethod() == 4 && t.Method(2).PkgPath == "main" && t.Method(3).PkgPath == "pkg" &&
+			v.MethodByName("zulu").Type().NumIn() == 0 && v.Method(3).Type().NumIn() == 1
+	}`, ixgo2.Bindings{"pkg": ixgo2.SourcePackage{"pkg.go": `package pkg
+		type Hidden interface { zulu(int) }
+		type Base struct{}
+		func (Base) zulu(int) {}`}})
+	ixgotest.CheckRoundTrip(t, p, true)
+}

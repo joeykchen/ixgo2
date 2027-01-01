@@ -446,6 +446,7 @@ func (c *compiler) describeMethods(pos token.Pos, typ types.Type, t *engine.Dyna
 		return
 	}
 	set := types.NewMethodSet(typ)
+	var hasPrivate bool
 	for s := range set.Methods() {
 		if methodset.Generic(s) {
 			continue
@@ -463,9 +464,15 @@ func (c *compiler) describeMethods(pos token.Pos, typ types.Type, t *engine.Dyna
 			method := engine.ReflectedMethod{Name: m.Name(), Abstract: c.descriptor(pos, m.Signature()).View}
 			if !m.Exported() && m.Pkg() != nil {
 				method.Path = typekey.Path(m.Pkg())
+				hasPrivate = true
 			}
 			t.Listed = append(t.Listed, method)
 		}
+	}
+	// go/types orders private IDs by package. Reorder only the reflection
+	// list, after method keys and type IDs have been assigned.
+	if hasPrivate {
+		slices.SortFunc(t.Listed, engine.CompareReflectedMethods)
 	}
 }
 
