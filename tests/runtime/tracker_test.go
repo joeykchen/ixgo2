@@ -64,18 +64,25 @@ func TestExecutionTrackerRepeated(t *testing.T) {
 			positions = append(positions, e.Position)
 		}, x.ExecutionOptions{ReportRepeated: repeated})
 		i := trackedProgram(t, tracker, `func Root(n int)int{ if n==0{return n};return Root(n-1)+1 }`, nil)
-		i.SetDebug(func(info x.DebugInfo) { debug = append(debug, info.Position) })
-		if v := ixgotest.Invoke(t, i, "Root", x.Int(4)); v.Int() != 4 {
-			t.Fatal(v)
+		run := func(hook func(x.DebugInfo)) []token.Position {
+			t.Helper()
+			i.SetDebug(hook)
+			positions, clears = nil, 0
+			if v := ixgotest.Invoke(t, i, "Root", x.Int(4)); v.Int() != 4 || clears != 1 {
+				t.Fatalf("result=%v clears=%d", v, clears)
+			}
+			return positions
 		}
+		both := run(func(info x.DebugInfo) { debug = append(debug, info.Position) })
+		tracked := run(nil)
 		if len(debug) < 2 {
 			t.Fatal(debug)
 		}
 		if !repeated {
 			debug = debug[:1]
 		}
-		if !slices.Equal(positions, debug) || clears != 1 {
-			t.Fatalf("repeated=%v positions=%v debug=%v clears=%d", repeated, positions, debug, clears)
+		if !slices.Equal(both, debug) || !slices.Equal(tracked, debug) {
+			t.Fatalf("repeated=%v both=%v tracked=%v debug=%v", repeated, both, tracked, debug)
 		}
 		tracker.Close()
 	}
