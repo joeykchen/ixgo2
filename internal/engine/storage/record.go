@@ -223,21 +223,23 @@ func (l Layout) initialize(a []Slot) {
 	if len(a) == 0 {
 		return
 	}
-	zero, _ := l.Zero.X.(Fields)
+	slot := l.Zero
+	zero, record := slot.X.(Fields)
 	width := len(zero)
-
-	// Bound the storage a retained field can pin. Use the usual copy
-	// path unless at least two rows fit in a block.
-	const batchSlots = 16
-	if width == 0 || width > batchSlots/2 {
+	if width == 0 {
+		// Empty records use typed nil fields. Arrays already copy on write.
+		if record {
+			slot.X = zero.Clone()
+		}
 		for i := range a {
-			a[i] = Copy(l.Zero)
+			Load(&a[i], &slot)
 		}
 		return
 	}
 
-	batchRows := batchSlots / width
-	slot := l.Zero
+	// Limit what a field address can retain to a small block or one wide row.
+	const batchSlots = 16
+	batchRows := max(1, batchSlots/width)
 	var buf Fields
 	for i := range a {
 		if len(buf) == 0 {

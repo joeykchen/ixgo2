@@ -35,6 +35,11 @@ func TestNestedStorageViews(t *testing.T) {
 }
 
 func TestRecordFieldStorage(t *testing.T) {
+	empty := NewLayout(Slot{X: Fields{}}, 0).Make(1, 1)
+	if fields, ok := empty[0].X.(Fields); !ok || fields != nil {
+		t.Fatal("empty record lost its typed nil fields")
+	}
+
 	child := Fields{{I: 7}}
 	zero := Fields{{X: child}, {}}
 	layout := NewLayout(Slot{X: zero}, 3)
