@@ -262,8 +262,14 @@ func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker
 		var d DebugInfo
 		if hook != nil || t != nil {
 			limit = 1
-			d = fr.Fn.debugInfo(fr.PC)
-			if t != nil && fr.PC < int(fr.Fn.BodyEnd) {
+			fn := fr.Fn
+			track := t != nil && fr.PC < int(fn.BodyEnd)
+			if hook != nil {
+				d = fn.debugInfo(fr.PC)
+			} else if track {
+				d.Position = fn.Module.code.Files.Position(fn.sourcePos(fr.PC))
+			}
+			if track {
 				f.state.activity.Line(depth, d.Position)
 			}
 		}
