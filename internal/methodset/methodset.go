@@ -25,13 +25,15 @@ type Receiver struct {
 	set *types.MethodSet
 }
 
-// For returns a receiver if typ has a method callable without type arguments.
-func For(typ types.Type) (Receiver, bool) {
-	base := types.Unalias(typ)
-	p, pointer := base.(*types.Pointer)
-	if pointer {
-		base = types.Unalias(p.Elem())
+func deref(typ types.Type) (types.Type, bool) {
+	t := types.Unalias(typ)
+	if p, ok := t.(*types.Pointer); ok {
+		return types.Unalias(p.Elem()), true
 	}
+	return t, false
+}
+
+func declared(base types.Type, pointer bool) *types.Func {
 	// A declared value method belongs to T and *T. Pointer methods only
 	// prove that *T has methods. The origin suffices for both checks.
 	if n, ok := base.(*types.Named); ok && !types.IsInterface(n) {
@@ -39,8 +41,41 @@ func For(typ types.Type) (Receiver, bool) {
 			sig := m.Signature()
 			_, needsPointer := types.Unalias(sig.Recv().Type()).(*types.Pointer)
 			if (pointer || !needsPointer) && sig.TypeParams().Len() == 0 {
-				return Receiver{typ: typ}, true
+				return m
 			}
+		}
+	}
+	return nil
+}
+
+// For returns a receiver if typ has a method callable without type arguments.
+func For(typ types.Type) (Receiver, bool) {
+	r := Receiver{typ: typ}
+	base, pointer := deref(typ)
+	if declared(base, pointer) != nil {
+		return r, true
+	}
+	if st, ok := base.Underlying().(*types.Struct); ok {
+		hasEmbedded := false
+		for f := range st.Fields() {
+			if !f.Embedded() {
+				continue
+			}
+			hasEmbedded = true
+			t, indirect := deref(f.Type())
+			m := declared(t, pointer || indirect)
+			if m == nil {
+				continue
+			}
+			// Probe just one name on the outer receiver. If it's shadowed
+			// or ambiguous, the full set may still contain other methods.
+			if s, ok := r.Lookup(m, 1); ok && !Generic(&s) {
+				return r, true
+			}
+			break
+		}
+		if !hasEmbedded {
+			return Receiver{}, false
 		}
 	}
 	set := types.NewMethodSet(typ)
