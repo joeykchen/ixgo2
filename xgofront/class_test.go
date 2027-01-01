@@ -20,6 +20,8 @@ func TestCheckEntry(t *testing.T) {
 		{"main.flow", "main.gop", true},
 		{"main_flow.gox", "main_flow.gox", true},
 		{"*_flow.gox", "App_flow.gox", true},
+		{"*_flow.gox", "App_test_flow.gox", true},
+		{"*_contest.gox", "App_contest.gox", false},
 		{"*_flow.gox", "_draft_flow.gox", false},
 		{"*_flow.gox", "App_work.gox", false},
 		{".flow", "App.flow", true},

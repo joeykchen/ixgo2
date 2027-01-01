@@ -7,7 +7,6 @@ import (
 	"go/token"
 	"io/fs"
 	"maps"
-	"path"
 	"slices"
 	"strings"
 
@@ -31,7 +30,7 @@ func CheckEntry(files map[string][]byte, pattern string) error {
 	} else if ext := strings.TrimPrefix(pattern, "*"); ext != "" {
 		for name := range files {
 			base, suffix := modfile.SplitFname(name)
-			if suffix == ext && base != "" && validEntryName(name) && classFilename(name, suffix) {
+			if suffix == ext && base != "" && validEntryName(name) && classFilename(name, base, suffix) {
 				return nil
 			}
 		}
@@ -154,29 +153,33 @@ type classLookup func(string) (*modfile.Project, bool)
 
 func validEntryName(name string) bool { return !strings.ContainsAny(name, "/\\\r\n\x00") }
 
-func classFilename(name, classExt string) bool {
-	return !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_") &&
-		!strings.HasSuffix(strings.TrimSuffix(name, path.Ext(name)), "_test") &&
-		!strings.HasSuffix(classExt, "test.gox")
+func classFilename(name, base, ext string) bool {
+	if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+		return false
+	}
+	// In App_test_flow.gox the class suffix is _flow.gox, so this is not a test.
+	if strings.HasSuffix(ext, ".gox") {
+		return !strings.HasSuffix(ext, "test.gox")
+	}
+	return !strings.HasSuffix(base, "_test")
 }
 
 func (lookup classLookup) accepts(name string) bool {
 	if !validEntryName(name) {
 		return false
 	}
-	ext := path.Ext(name)
+	base, ext := modfile.SplitFname(name)
 	if ext == ".go" {
 		// The entry is regenerated from scripts on each build.
 		return name != "xgo_autogen.go" && !sourcefs.IgnoreGo(name, false)
 	}
-	classExt := modfile.ClassExt(name)
-	if !classFilename(name, classExt) {
+	if !classFilename(name, base, ext) {
 		return false
 	}
-	if ext == ".xgo" || ext == ".gop" || ext == ".gox" {
+	if ext == ".xgo" || ext == ".gop" || strings.HasSuffix(ext, ".gox") {
 		return true
 	}
-	p, ok := lookup(classExt)
+	p, ok := lookup(ext)
 	return ok && p != nil
 }
 

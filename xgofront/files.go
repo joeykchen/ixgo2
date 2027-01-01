@@ -91,7 +91,7 @@ func (lookup classLookup) readFile(dir fs.FS, name string) ([]byte, error) {
 	return fs.ReadFile(dir, name)
 }
 
-func (lookup classLookup) matches(ctx sourcefs.Context, name string, data []byte) (ok bool, err error) {
+func (lookup classLookup) matches(ctx *sourcefs.Context, name string, data []byte) (ok bool, err error) {
 	defer recoverFrontend(&ok, &err)
 	if !lookup.accepts(name) {
 		return false, nil
@@ -113,7 +113,7 @@ func (c Config) SourceMatcher(files map[string][]byte) (match func(map[string][]
 	}
 	snapshot := make(map[string]string)
 	for name, src := range files {
-		ok, err := lookup.matches(ctx, name, src)
+		ok, err := lookup.matches(&ctx, name, src)
 		if err != nil {
 			return nil, err
 		}
@@ -138,7 +138,7 @@ func (lookup classLookup) sourceMatcher(ctx sourcefs.Context, snapshot map[strin
 					return false
 				}
 				seen++
-			} else if selected, err := lookup.matches(ctx, name, data); err != nil || selected {
+			} else if selected, err := lookup.matches(&ctx, name, data); err != nil || selected {
 				return false
 			}
 		}
