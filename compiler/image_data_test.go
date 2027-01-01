@@ -421,6 +421,12 @@ func TestRecordShapeImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	want := engine.ImageRecord{
+		{Width: 3}, {Index: 1, Width: 2}, {Index: 3, Width: 2}, {Index: 5}, {Index: 7},
+	}
+	if !slices.Equal(rows, want) {
+		t.Fatalf("breadth-first layout = %v, want %v", rows, want)
+	}
 	got, err := rows.Restore()
 	if err != nil || !reflect.DeepEqual(got, original) {
 		t.Fatal(got, err)
