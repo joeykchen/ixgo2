@@ -126,6 +126,26 @@ func TestScalarRecordEqualLiveFields(t *testing.T) {
 	}
 }
 
+func TestRecordKeyLiveFields(t *testing.T) {
+	word := &storage.Scalar[int]{1}
+	row := Slot{X: Fields{{I: 7}, {X: []int{}}, storage.View(word), {X: []int{}}}}
+	fields := make([]KeyField, 4)
+	if got := Structure.BindKey(fields)(row); got != nil {
+		t.Fatalf("all-blank key = %v", got)
+	}
+	fields[2].Kind = Integer
+	single := Structure.BindKey(fields)
+	fields[0].Kind, fields[3].Kind = Integer, AnyKind
+	multi := Structure.BindKey(fields)
+	m := map[any]bool{single(row): true}
+	before := multi(row)
+	word[0]++
+	// The first difference must short-circuit before the uncomparable slice.
+	if m[single(row)] || multi(row) == before {
+		t.Fatal("record key ignored a live field after a blank")
+	}
+}
+
 func TestScalarRecordEqualFloatSemantics(t *testing.T) {
 	fields := []KeyField{{Kind: Integer}, {Kind: Floating}, {Kind: Text}}
 	equal := Kind(Structure).bindEqual(fields)
