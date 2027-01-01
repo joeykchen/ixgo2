@@ -25,6 +25,36 @@ func TestImageEmptyHostSymbols(t *testing.T) {
 	}
 }
 
+func TestImageMethodListPrefix(t *testing.T) {
+	a := &Function{Name: "A", FunctionCode: FunctionCode{MethodWrap: true}}
+	b := &Function{Name: "B", FunctionCode: FunctionCode{MethodWrap: true, Captures: []Capture{{}}, SignatureID: 2}}
+	body := &Function{Name: "B", FunctionCode: FunctionCode{SignatureID: 3}}
+	p := newProgram(Code{Funcs: []*Function{a, b, body}, Symbols: NewHostSymbols(0, 0)})
+	desc := ImageDynamic{ID: 1, Kind: Integer, Listed: []bytecode.MethodWrapper{{Function: 0, Identity: "T.A"}}}
+	recv, err := desc.Restore(p, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recv.View = &reflectx.ScriptType{ReflectKind: reflect.Int}
+	signature := func(id int) *DynamicType {
+		return &DynamicType{ID: id, Kind: Callable, ReflectInfo: &ReflectInfo{View: &reflectx.ScriptType{ReflectKind: reflect.Func}}}
+	}
+	link := imageLinker{p: p, types: map[int]*DynamicType{1: recv, 2: signature(2), 3: signature(3)}}
+	adapter := imageReflection{Methods: []imageReflectedMethod{{
+		Name: "B", Identity: "T.B", Signature: 2, Expression: 3, Wrapper: 2, Target: 3,
+	}}}
+	img := imageSymbols{Views: []ImageView{{ID: 1, Adapter: &adapter}}}
+	if err := img.linkAdapters(&link); err != nil {
+		t.Fatal(err)
+	}
+	if got := recv.Listed; len(got) != 2 || got[0].Wrapper != a || got[1].Wrapper != b || got[1].Target != body {
+		t.Fatalf("linked methods = %+v", got)
+	}
+	if ids := p.code.Symbols.Methods; ids[a] != "T.A" || ids[b] != "T.B" {
+		t.Fatalf("method identities = %v", ids)
+	}
+}
+
 func TestImageDeferredFieldViews(t *testing.T) {
 	empty := &reflectx.ScriptType{ReflectKind: reflect.Struct, Fields: []reflectx.Field{}}
 	root := &reflectx.ScriptType{ReflectKind: reflect.Struct}
