@@ -5,6 +5,7 @@ import (
 	"go/types"
 	"testing"
 
+	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/typekey"
 )
 
@@ -22,6 +23,35 @@ func TestContainerSignatureIdentity(t *testing.T) {
 		if typekey.Of(nested(elem, types.SendOnly)) == want {
 			t.Error("channel direction was lost")
 		}
+	}
+}
+
+func TestInterfaceMethodOrder(t *testing.T) {
+	// Model a method with its own type parameter, independent of source syntax.
+	param := types.NewTypeParam(types.NewTypeName(0, nil, "T", nil), types.Universe.Lookup("any").Type())
+	sig := types.NewSignatureType(nil, nil, []*types.TypeParam{param}, nil, nil, false)
+	generic := types.NewFunc(0, nil, "Generic", sig)
+	only := types.NewInterfaceType([]*types.Func{generic}, nil).Complete()
+	pkg := types.NewPackage("p", "p")
+	hidden := types.NewFunc(0, pkg, "alpha", types.NewSignatureType(nil, nil, nil, nil, nil, false))
+	params := types.NewTuple(types.NewVar(0, pkg, "n", types.Typ[types.Int]))
+	exported := types.NewFunc(0, pkg, "Écho", types.NewSignatureType(nil, nil, nil, params, nil, false))
+	mixed := types.NewInterfaceType([]*types.Func{exported, hidden}, []types.Type{only}).Complete()
+
+	c := compiler{compilation: new(compilation)}
+	c.p = new(engine.Code)
+	c.localTypes = make(map[*types.TypeName]localType)
+	c.reflection.methods = true
+	if d := c.descriptor(0, only); d.Methods != nil || d.Listed != nil {
+		t.Fatal("filtered methods created a runtime method table")
+	}
+	d := c.descriptor(0, mixed)
+	// Dispatch assigns signature IDs in "p.alpha", "Écho" order.
+	if len(d.Methods) != 2 || c.methodKey(hidden).Signature >= c.methodKey(exported).Signature {
+		t.Fatalf("dispatch keys %v", d.Methods)
+	}
+	if len(d.Listed) != 2 || d.Listed[0].Name != "Écho" || d.Listed[1].Name != "alpha" {
+		t.Fatalf("reflected methods %v", d.Listed)
 	}
 }
 

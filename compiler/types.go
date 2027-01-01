@@ -428,17 +428,19 @@ func (c *compiler) describeType(pos token.Pos, typ types.Type, full bool) *engin
 		t.KeyFields = c.keyFields(pos, typ, k)
 		t.Key = k.BindKey(t.KeyFields)
 	}
-	if iface, ok := typ.Underlying().(*types.Interface); ok {
+	if iface, ok := underlying.(*types.Interface); ok {
 		t.NativeCheck = assertionFor(iface)
-	}
-	if full {
-		c.describeMethods(pos, typ, t)
+		if full {
+			c.describeInterfaceMethods(pos, iface, t)
+		}
+	} else if full {
+		c.describeConcreteMethods(pos, typ, t)
 	}
 	return t
 }
 
-func (c *compiler) describeMethods(pos token.Pos, typ types.Type, t *engine.DynamicType) {
-	if !t.Kind.IsInterface() && !c.inputs.full {
+func (c *compiler) describeConcreteMethods(pos token.Pos, typ types.Type, t *engine.DynamicType) {
+	if !c.inputs.full {
 		if c.inputs.addReceiver(typ) {
 			// NativeValue needs the marker even if no method is called.
 			t.Methods = make(map[engine.MethodKey]engine.MethodImpl)
@@ -446,7 +448,6 @@ func (c *compiler) describeMethods(pos token.Pos, typ types.Type, t *engine.Dyna
 		return
 	}
 	set := types.NewMethodSet(typ)
-	var hasPrivate bool
 	for s := range set.Methods() {
 		if methodset.Generic(s) {
 			continue
@@ -454,24 +455,44 @@ func (c *compiler) describeMethods(pos token.Pos, typ types.Type, t *engine.Dyna
 		if t.Methods == nil {
 			t.Methods = make(map[engine.MethodKey]engine.MethodImpl, set.Len())
 		}
-		if !t.Kind.IsInterface() {
-			c.describeMethod(pos, s, t)
+		c.describeMethod(pos, s, t)
+	}
+}
+
+func (c *compiler) describeInterfaceMethods(pos token.Pos, iface *types.Interface, t *engine.DynamicType) {
+	methods := make([]*types.Func, 0, iface.NumMethods())
+	var hasPrivate bool
+	for m := range iface.Methods() {
+		if m.Signature().TypeParams().Len() != 0 {
 			continue
 		}
-		m := s.Obj().(*types.Func)
+		methods = append(methods, m)
+		hasPrivate = hasPrivate || !m.Exported()
+	}
+	if len(methods) == 0 {
+		return
+	}
+	// Interface.Method can put exported names first and group private methods
+	// by name. Preserve MethodSet's package-qualified ID order for dispatch.
+	if hasPrivate {
+		slices.SortFunc(methods, func(a, b *types.Func) int { return strings.Compare(a.Id(), b.Id()) })
+	}
+	t.Methods = make(map[engine.MethodKey]engine.MethodImpl, len(methods))
+	if c.reflection.methods {
+		t.Listed = make([]engine.ReflectedMethod, len(methods))
+	}
+	for i, m := range methods {
 		t.Methods[c.interfaceMethod(m)] = engine.MethodImpl{}
 		if c.reflection.methods {
 			method := engine.ReflectedMethod{Name: m.Name(), Abstract: c.descriptor(pos, m.Signature()).View}
 			if !m.Exported() && m.Pkg() != nil {
 				method.Path = typekey.Path(m.Pkg())
-				hasPrivate = true
 			}
-			t.Listed = append(t.Listed, method)
+			t.Listed[i] = method
 		}
 	}
-	// go/types orders private IDs by package. Reorder only the reflection
-	// list, after method keys and type IDs have been assigned.
-	if hasPrivate {
+	// Reflection uses Go display order after IDs have been assigned.
+	if hasPrivate && c.reflection.methods {
 		slices.SortFunc(t.Listed, engine.CompareReflectedMethods)
 	}
 }
