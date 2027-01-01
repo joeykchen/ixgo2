@@ -77,7 +77,8 @@ func (v *symbolWriter) saveAdapters(t *DynamicType) (*imageReflection, error) {
 	if a.Signature == nil && a.Elem == 0 && a.Key == 0 && len(a.Methods) == 0 {
 		return nil, nil
 	}
-	return &a, nil
+	// Keep the temporary on the stack when there is no adapter to save.
+	return new(a), nil
 }
 
 // Callback identities and captures are available only after linking all

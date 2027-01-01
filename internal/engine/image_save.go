@@ -46,9 +46,10 @@ func Snapshot(p *Program) (*snapshot, error) {
 		return nil, err
 	}
 	// Receiver aliases, literals and native bindings share a type identity.
-	hasSymbols := p.code.Symbols != nil || len(p.code.Reflected) != 0
+	reflected := len(p.code.Reflected)
+	hasSymbols := p.code.Symbols != nil || reflected != 0
 	if p.code.Exports != nil || hasSymbols {
-		img.bound = make(map[*DynamicType]bool)
+		img.bound = make(map[*DynamicType]bool, reflected)
 	}
 	if p.code.Exports != nil {
 		var err error
@@ -59,7 +60,7 @@ func Snapshot(p *Program) (*snapshot, error) {
 	}
 	if hasSymbols {
 		img.Symbols = &imageSymbols{ReflectionOnly: p.code.Symbols == nil}
-		w := symbolWriter{img.Symbols, p, img.bound, map[Type]int{}}
+		w := symbolWriter{img.Symbols, p, img.bound, make(map[Type]int, reflected)}
 		if err := w.save(); err != nil {
 			return nil, err
 		}
