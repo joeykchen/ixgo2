@@ -49,7 +49,7 @@ func TestReplayGenericMethodSet(t *testing.T) {
 				name := sel.Obj().Name()
 				generic := name == "Method" || name == "PointerMethod"
 				check(sel, generic)
-				if (methodset.Lookup(set, name) != nil) == generic {
+				if _, ok := methodset.Lookup(recv, name); ok == generic {
 					t.Errorf("incorrect runtime lookup for %s", sel)
 				}
 				count++

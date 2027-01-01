@@ -17,14 +17,20 @@ func TestPromotedMethods(t *testing.T) {
 		types.NewField(0, nil, "Write", types.Typ[types.Int], false),
 	}
 	row := types.NewStruct(fields[:1], nil)
-	if Any(row) {
+	if _, ok := Lookup(row, "Read"); ok || Any(row) {
 		t.Fatal("value acquired pointer methods")
 	}
 	if r, ok := For(types.NewPointer(row)); !ok || r.set != nil {
 		t.Fatal("expected deferred lookup for promoted methods")
 	}
-	masked := types.NewStruct(fields[:2], nil)
-	if r, ok := For(types.NewPointer(masked)); !ok || r.set == nil || Lookup(r.set, "Write") == nil {
+	masked := types.NewPointer(types.NewStruct(fields[:2], nil))
+	if _, ok := Lookup(masked, "Read"); ok {
+		t.Fatal("function field selected as a method")
+	}
+	if _, ok := Lookup(masked, "Write"); !ok {
+		t.Fatal("missing promoted Write")
+	}
+	if r, ok := For(masked); !ok || r.set == nil || r.set.Lookup(nil, "Write") == nil {
 		t.Fatal("shadowed Read should fall back to the set containing Write")
 	}
 	if Any(types.NewPointer(types.NewStruct(fields, nil))) {
